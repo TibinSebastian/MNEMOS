@@ -1,2 +1,7 @@
 # python package
 .venv/
+
+# secrets
+.env
+.claude/
+CLAUDE.md
