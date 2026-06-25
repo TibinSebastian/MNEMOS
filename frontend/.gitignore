@@ -1,0 +1,3 @@
+# Per-developer config overrides. Create this file to point the frontend at a
+# locally hosted backend; see config.js for the contents.
+config.local.js
