@@ -15,5 +15,5 @@
 // its values take precedence.
 
 window.APP_CONFIG = window.APP_CONFIG || {
-  apiBaseUrl: "",
+  apiBaseUrl: "http://127.0.0.1:8000",
 };
