@@ -49,10 +49,19 @@ Runtime dependencies will be added to `pyproject.toml` as the backend grows.
 
 Per-service secrets are stored in `.env` files (already gitignored):
 
-- `backend/.env` for backend secrets
+- `backend/.env` for backend secrets (copy from [`backend/.env.example`](backend/.env.example))
 - `frontend/.env` for frontend secrets
 
 Never commit API keys. Anything sensitive belongs in these local files.
+
+### Terminal capture shell
+
+The optional terminal capture subsystem (`backend/app/capture`) uses shell-specific hooks. Set `TERMINAL_SHELL` in `backend/.env` (see [`backend/.env.example`](backend/.env.example)) to document your choice, then install the matching hook:
+
+- **bash**: source [`backend/app/capture/bash_hook.sh`](backend/app/capture/bash_hook.sh) from `~/.bashrc`
+- **zsh**: source [`backend/app/capture/hook_zshrc`](backend/app/capture/hook_zshrc) from `~/.zshrc`
+
+See [`backend/app/capture/README.md`](backend/app/capture/README.md) for details.
 
 ## Architecture
 
