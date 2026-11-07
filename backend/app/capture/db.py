@@ -1,4 +1,8 @@
-"""SQLite primary store for the capture engine. Run `python -m backend.app.capture.db init` once."""
+"""SQLite primary store for the capture engine. Run `python -m backend.app.capture.db init` once.
+
+Early-stage schema: successful commands are upserted into terminal_commands (dedup by
+normalized command, last-used + use_count). Re-running init applies schema.sql.
+"""
 from __future__ import annotations
 
 import os
@@ -14,7 +18,7 @@ SCHEMA = Path(__file__).parent / "schema.sql"
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=5.0)
-    conn.execute("PRAGMA journal_mode=WAL")   # concurrent writers from async bash hooks
+    conn.execute("PRAGMA journal_mode=WAL")   # concurrent writers from async shell hooks
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
