@@ -1,101 +1,137 @@
-# mrChatAgent
+# mrChatAGent
 
-A personal conversational agent that answers complex questions in natural
-language and returns concise, source-cited summaries synthesized from live web
-search results.
+mrChatAGent is a local, privacy-minded conversational agent project. It aims to help you ask questions in natural language and get useful, grounded answers — combining an LLM (via [Ollama](https://ollama.com/)) with local context such as your captured terminal history.
 
-The full product brief and acceptance criteria live in
-[`docs/user_story.md`](docs/user_story.md). The intended service topology is
-documented in [`docs/architecture.mermaid`](docs/architecture.mermaid).
+The long-term product vision (live web search + synthesized, source-cited answers) is described in [`docs/user_story.md`](docs/user_story.md). The intended system topology is in [`project_architecture.mermaid`](project_architecture.mermaid), [`storage_architecture.png`](storage_architecture.png), and [`docs/architecture.mermaid`](docs/architecture.mermaid).
 
-## Status
+## Current status
 
-Early development. The `backend/` and `frontend/` directories are placeholders
-for future implementation. The design docs above are the source of truth for
-what is being built.
+Early development (`v0.2.0`). Implemented today:
 
-## Tech Stack
+- **Backend (FastAPI)** — `POST /api/chat` streams responses over **SSE**; `GET /health` for liveness.
+- **Ollama chat integration** — chat completions are streamed from a local Ollama model.
+- **Terminal capture** — optional `bash`/`zsh` hooks record **successful** commands into a local SQLite DB (`terminal_commands`), deduplicated by normalized command with `last_used` / `use_count`.
+- **Semantic retrieval (SQLite → ChromaDB)** — terminal commands can be embedded with an Ollama embedding model and indexed into **ChromaDB**; `GET /api/terminal/search` provides retrieval. Chat can use retrieved terminal history as grounded context for relevant questions (e.g., commit/history follow-ups).
+- **Frontend** — a static chat UI (`frontend/`) that talks to the backend SSE API.
 
-- Python 3.12 (pinned via `.python-version`)
-- Project metadata: `pyproject.toml` (`name = "mrchatagent"`,
-  `requires-python = ">=3.12"`)
-- No runtime dependencies are declared yet; add them to `pyproject.toml` as the
-  project grows.
+Not fully implemented yet (see architecture/docs): live web-search synthesis with citations, full ingestion/parsing engine (repos/markdown/bookmarks/docs/file watchers/AST), FTS5/BM25 hybrid fusion across all sources, full orchestration/reranking pipeline, CLI/global hotkey/desktop overlay.
 
-## Repository Layout
+## Repository layout
 
+```text
+backend/
+  app/                  # FastAPI app, chat routes, config, capture, vector retrieval
+  .env.example          # backend configuration template
+  pyproject.toml
+frontend/               # static chat UI (index.html, app.js, config.js)
+docs/                   # product/design docs (user story, architecture, contracts, etc.)
+project_architecture.mermaid
+storage_architecture.png
+LICENSE
+README.md
 ```
-backend/        # Python backend (not yet implemented)
-frontend/       # Frontend app (not yet implemented)
-docs/           # Design docs
-  user_story.md       # Product requirements and acceptance criteria
-  architecture.mermaid # Target service topology
-```
+
+## Tech stack
+
+- **Python**: `>= 3.12`
+- **Backend**: FastAPI, Uvicorn, Pydantic Settings, HTTPX
+- **LLM/embeddings**: [Ollama](https://ollama.com/) (local) — chat model + embedding model
+- **Storage**: SQLite (primary capture store), [ChromaDB](https://www.trychroma.com/) (vector index)
+- **Frontend**: static HTML/CSS/JS
+
+## Prerequisites
+
+- Python 3.12+
+- [`uv`](https://docs.astral.sh/uv/) (recommended for backend dependency management)
+- [Ollama](https://ollama.com/) running locally
+- A chat model pulled in Ollama (example): `ollama pull gemma3:1b`
+- For semantic terminal search: an embedding model pulled (example): `ollama pull nomic-embed-text`
 
 ## Setup
 
-Create and activate a virtual environment, then install the project in editable
-mode:
+From the repository root:
 
+```bash
+cd backend
+uv sync
+cp .env.example .env
+# edit backend/.env as needed (OLLAMA_URL, OLLAMA_MODEL, etc.)
 ```
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -e .
+
+Key `backend/.env` settings (see [`backend/.env.example`](backend/.env.example)):
+
+```env
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=gemma3:1b
+OLLAMA_EMBED_MODEL=nomic-embed-text
+# CHROMA_DIR=~/.local/share/chatAgent/chroma
+TERMINAL_SHELL=zsh   # bash | zsh (documents which capture hook to install)
 ```
 
-Runtime dependencies will be added to `pyproject.toml` as the backend grows.
+## Run
 
-## Configuration
+### 1) Start the backend
 
-Per-service secrets are stored in `.env` files (already gitignored):
+From the repository root:
 
-- `backend/.env` for backend secrets (copy from [`backend/.env.example`](backend/.env.example))
-- `frontend/.env` for frontend secrets
+```bash
+uv run --project backend uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+```
 
-Never commit API keys. Anything sensitive belongs in these local files.
+Check: `curl http://127.0.0.1:8000/health`
 
-### Terminal capture shell
+### 2) Serve the frontend
 
-The optional terminal capture subsystem (`backend/app/capture`) uses shell-specific hooks. Set `TERMINAL_SHELL` in `backend/.env` (see [`backend/.env.example`](backend/.env.example)) to document your choice, then install the matching hook:
+Serve the frontend on a **different port** than the backend (backend defaults to `:8000`; [`frontend/config.js`](frontend/config.js) points to `http://127.0.0.1:8000`):
 
-- **bash**: source [`backend/app/capture/bash_hook.sh`](backend/app/capture/bash_hook.sh) from `~/.bashrc`
+```bash
+cd frontend
+python3 -m http.server 5500
+```
+
+Open `http://localhost:5500`. Ensure `backend/.env` `CORS_ORIGINS` includes your frontend origin (`5500` is in the example).
+
+## Terminal capture (optional)
+
+Captures **successful** shell commands (no stdout/stderr) into SQLite and supports semantic retrieval.
+
 - **zsh**: source [`backend/app/capture/hook_zshrc`](backend/app/capture/hook_zshrc) from `~/.zshrc`
+- **bash**: source [`backend/app/capture/bash_hook.sh`](backend/app/capture/bash_hook.sh) from `~/.bashrc`
 
-See [`backend/app/capture/README.md`](backend/app/capture/README.md) for details.
+Initialize the capture DB:
 
-## Architecture
+```bash
+python3 -m backend.app.capture.db init
+```
 
-The system is composed of an Orchestration Service, a Dialogue Management
-Service, and a Web Search Service sitting behind an API Gateway.
+See [`backend/app/capture/README.md`](backend/app/capture/README.md) for details, privacy notes, and troubleshooting.
 
-The Orchestration Service is the brain: it formulates search queries from
-dialogue context, calls the Web Search Service, stores and retrieves
-intermediate data, and returns synthesized answers.
+## Semantic index (terminal history)
 
-The Dialogue Management Service owns conversation state and handles follow-up
-questions.
+Index captured `terminal_commands` into ChromaDB (safe to re-run; upserts by normalized command). Not run in the shell hook to keep capture low-latency.
 
-The Web Search Service is the only component that talks to external search
-APIs; everything else stays behind it.
+```bash
+PYTHONPATH=/path/to/chatAgent python3 -m backend.app.capture.vector_index
+# or: uv run --project backend python -m backend.app.capture.vector_index
+```
 
-See `docs/architecture.mermaid` for the full diagram.
+Test retrieval:
+
+```bash
+curl "http://127.0.0.1:8000/api/terminal/search?q=git%20commit&n=5"
+```
 
 ## Documentation
 
-- `docs/user_story.md` — product requirements and acceptance criteria
-- `docs/architecture.mermaid` — target service topology
-- `CLAUDE.md` — guidance for Claude Code when working in this repository
+- [`docs/user_story.md`](docs/user_story.md) — product requirements and acceptance criteria
+- [`docs/architecture.mermaid`](docs/architecture.mermaid) — target service topology
+- [`project_architecture.mermaid`](project_architecture.mermaid) / [`storage_architecture.png`](storage_architecture.png) — project & storage architecture views
+- [`docs/tech-choices.md`](docs/tech-choices.md), [`docs/services.md`](docs/services.md), [`docs/contracts.md`](docs/contracts.md), [`docs/external-deps.md`](docs/external-deps.md)
 
 ## Contributing
 
-Read `docs/user_story.md` and `docs/architecture.mermaid` before making changes
-that affect product scope or service topology. Keep both files in sync with
-any structural changes.
-
-Match the layout the docs imply: backend code goes under `backend/`, frontend
-code under `frontend/`. Avoid introducing a top-level `main.py`; wire entry
-points under `backend/`.
+Read the docs above before making changes that affect product scope or architecture. Keep design docs in sync with structural changes. Backend code lives under `backend/`, frontend under `frontend/`.
 
 ## License
 
-No license has been chosen yet.
+[MIT](LICENSE) © 2026 Tibin Sebastian

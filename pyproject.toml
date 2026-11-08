@@ -1,7 +1,8 @@
 [project]
 name = "mrchatagent"
 version = "0.2.0"
-description = "Add your description here"
+description = "mrChatAGent — a local conversational agent with terminal-history capture and semantic retrieval."
 readme = "README.md"
 requires-python = ">=3.12"
+license = { text = "MIT" }
 dependencies = []
