@@ -43,52 +43,12 @@
     stuckToBottom: true,
   };
 
-  // ----- Session persistence (active tab session; cleared when session ends) --
+  // ----- Session (cleared on page load/reload) -----------------------------
 
   const SESSION_KEY = "mrchatagent:conversation:v1";
 
-  function _sanitizedMessagesForSave() {
-    return state.messages
-      .filter(function (m) {
-        if (!m || (m.role !== "user" && m.role !== "assistant")) return false;
-        if (m.role === "assistant" && m.pending && !m.content && !m.error) return false;
-        return typeof m.content === "string" || !!m.error;
-      })
-      .map(function (m) {
-        var out = { role: m.role, content: typeof m.content === "string" ? m.content : "" };
-        if (m.error) out.error = String(m.error);
-        if (Array.isArray(m.sources) && m.sources.length) out.sources = m.sources;
-        return out;
-      });
-  }
-
-  function saveSession() {
-    try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(_sanitizedMessagesForSave()));
-    } catch (e) {}
-  }
-
-  function loadSession() {
-    try {
-      var raw = sessionStorage.getItem(SESSION_KEY);
-      if (!raw) return;
-      var parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
-      state.messages = parsed
-        .filter(function (m) { return m && (m.role === "user" || m.role === "assistant"); })
-        .map(function (m) {
-          return {
-            role: m.role,
-            content: typeof m.content === "string" ? m.content : "",
-            error: typeof m.error === "string" ? m.error : undefined,
-            sources: Array.isArray(m.sources) ? m.sources : undefined,
-          };
-        })
-        .filter(function (m) { return m.content || m.error; });
-    } catch (e) {
-      state.messages = [];
-    }
-  }
+  function saveSession() { /* intentionally no-op: session is cleared on reload */ }
+  function loadSession() { /* intentionally no-op: session is cleared on reload */ }
 
   // ----- Helpers -----------------------------------------------------------
 
@@ -530,7 +490,9 @@
   });
 
   // Initial render and focus.
-  loadSession();
+  // Clear conversation on every page load/reload (active view starts fresh).
+  try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  state.messages = [];
   render();
   updateSendButton();
   inputEl.focus();

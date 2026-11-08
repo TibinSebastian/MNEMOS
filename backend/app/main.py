@@ -33,7 +33,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="mrChatAGent",
-        version="0.3.0",
+        version="0.4.0",
         description=(
             "Streams synthesized answers from web search results. "
             "Currently backed by a stub; real LLM and search providers "
