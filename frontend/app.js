@@ -1,4 +1,4 @@
-// mrChatAgent frontend logic.
+// mrChatAGent frontend logic.
 //
 // State, rendering, and streaming. The frontend sends the full conversation
 // history to POST /api/chat on every turn; the backend owns state.
@@ -43,6 +43,53 @@
     stuckToBottom: true,
   };
 
+  // ----- Session persistence (active tab session; cleared when session ends) --
+
+  const SESSION_KEY = "mrchatagent:conversation:v1";
+
+  function _sanitizedMessagesForSave() {
+    return state.messages
+      .filter(function (m) {
+        if (!m || (m.role !== "user" && m.role !== "assistant")) return false;
+        if (m.role === "assistant" && m.pending && !m.content && !m.error) return false;
+        return typeof m.content === "string" || !!m.error;
+      })
+      .map(function (m) {
+        var out = { role: m.role, content: typeof m.content === "string" ? m.content : "" };
+        if (m.error) out.error = String(m.error);
+        if (Array.isArray(m.sources) && m.sources.length) out.sources = m.sources;
+        return out;
+      });
+  }
+
+  function saveSession() {
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(_sanitizedMessagesForSave()));
+    } catch (e) {}
+  }
+
+  function loadSession() {
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      state.messages = parsed
+        .filter(function (m) { return m && (m.role === "user" || m.role === "assistant"); })
+        .map(function (m) {
+          return {
+            role: m.role,
+            content: typeof m.content === "string" ? m.content : "",
+            error: typeof m.error === "string" ? m.error : undefined,
+            sources: Array.isArray(m.sources) ? m.sources : undefined,
+          };
+        })
+        .filter(function (m) { return m.content || m.error; });
+    } catch (e) {
+      state.messages = [];
+    }
+  }
+
   // ----- Helpers -----------------------------------------------------------
 
   function escapeHtml(text) {
@@ -52,6 +99,45 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function formatInlineCode(escapedText) {
+    // escapedText is already HTML-escaped; backticks remain.
+    return escapedText.replace(/`([^`\n]+)`/g, function (_, code) {
+      return '<code class="inline-code" data-copy="' + code + '" title="Click to copy">' + code + "</code>";
+    });
+  }
+
+  function formatMessageContent(text) {
+    var raw = String(text == null ? "" : text);
+    var parts = [];
+    var fenceRe = /```([^\n`]*)\n([\s\S]*?)```/g;
+    var last = 0;
+    var match;
+    while ((match = fenceRe.exec(raw)) !== null) {
+      if (match.index > last) {
+        parts.push(formatInlineCode(escapeHtml(raw.slice(last, match.index))));
+      }
+      var lang = (match[1] || "").trim();
+      var code = match[2];
+      // Trim a single trailing newline common in fenced blocks.
+      if (code.endsWith("\n")) code = code.slice(0, -1);
+      var escapedCode = escapeHtml(code);
+      var label = lang ? escapeHtml(lang) : "command";
+      parts.push(
+        '<div class="code-block-wrap">' +
+          '<div class="code-block-header"><span>' + label + '</span>' +
+          '<button type="button" class="copy-btn" data-copy="' + escapedCode + '">Copy</button></div>' +
+          '<pre class="code-block"><code>' + escapedCode + '</code></pre>' +
+        '</div>'
+      );
+      last = fenceRe.lastIndex;
+    }
+    if (last < raw.length) {
+      // Handle an unclosed fence during streaming as plain formatted text.
+      parts.push(formatInlineCode(escapeHtml(raw.slice(last))));
+    }
+    return parts.join("");
   }
 
   function isNearBottom() {
@@ -86,6 +172,7 @@
       emptyStateEl.hidden = false;
       messageListEl.hidden = true;
       messageListEl.innerHTML = "";
+      saveSession();
       return;
     }
 
@@ -97,6 +184,7 @@
       .join("");
     messageListEl.innerHTML = html;
     scrollToBottom();
+    saveSession();
   }
 
   function renderMessage(m, idx) {
@@ -119,7 +207,7 @@
         '<span class="dots" aria-label="Assistant is typing"><span>.</span><span>.</span><span>.</span></span>' +
         "</div>";
     } else {
-      body = '<div class="message__bubble">' + escapeHtml(m.content) + "</div>";
+      body = '<div class="message__bubble">' + formatMessageContent(m.content) + "</div>";
 
       if (m.sources && m.sources.length > 0) {
         body +=
@@ -174,6 +262,7 @@
 
     lastEl.outerHTML = renderMessage(last, state.messages.length - 1);
     scrollToBottom();
+    saveSession();
   }
 
   // ----- Sending messages --------------------------------------------------
@@ -349,9 +438,52 @@
   function startNewConversation() {
     if (state.inflight) return;
     state.messages = [];
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     render();
     inputEl.focus();
   }
+
+  // ----- Copy (code/commands) -----------------------------------------------
+
+  function copyText(text) {
+    var value = String(text || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(value);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        resolve();
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  messageListEl.addEventListener("click", function (e) {
+    var target = e.target;
+    if (!target) return;
+    var copyEl = target.closest ? target.closest(".copy-btn, .inline-code") : null;
+    if (!copyEl || !copyEl.getAttribute) return;
+    var text = copyEl.getAttribute("data-copy");
+    if (text == null) return;
+    e.preventDefault();
+    copyText(text).then(function () {
+      if (copyEl.classList && copyEl.classList.contains("copy-btn")) {
+        var old = copyEl.textContent;
+        copyEl.textContent = "Copied";
+        setTimeout(function () { copyEl.textContent = old; }, 1200);
+      }
+    }).catch(function () {});
+  });
 
   // ----- Wire up -----------------------------------------------------------
 
@@ -398,6 +530,7 @@
   });
 
   // Initial render and focus.
+  loadSession();
   render();
   updateSendButton();
   inputEl.focus();

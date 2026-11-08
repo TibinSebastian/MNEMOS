@@ -58,11 +58,14 @@ def _capture_db_path() -> Path:
     return Path(os.environ.get("CHATAGENT_DB", str(Path(xdg) / "chatAgent/capture.db")))
 
 
+def _commit_message(cmd: str) -> str | None:
+    msg_match = re.search(r'-m\s+(["\'])(.*?)\1', str(cmd or ""))
+    return msg_match.group(2) if msg_match else None
+
+
 def _format_commit_record(top: dict[str, Any], *, intro: str) -> str:
     cmd = str(top.get("command") or "")
-    # Pull the commit message when present (best-effort; keeps the response chatty).
-    msg_match = re.search(r'-m\s+(["\'])(.*?)\1', cmd)
-    commit_msg = msg_match.group(2) if msg_match else None
+    commit_msg = _commit_message(cmd)
     when = _format_ts(top.get("last_ts"))
     where = top.get("git_repo") or top.get("cwd") or "your machine"
     details = [f"you ran it on {when}", f"in `{where}`"]
@@ -89,6 +92,14 @@ def _find_referenced_git_commit(messages: list[dict[str, Any]]) -> str | None:
         for cmd in reversed(cmds):
             if _is_actual_git_commit(cmd):
                 return cmd
+    return None
+
+
+def _find_commit_record(cmd: str, commits: list[dict[str, Any]]) -> dict[str, Any] | None:
+    norm = " ".join(cmd.split())
+    for c in commits:
+        if str(c.get("command")) == cmd or str(c.get("cmd_norm")) == norm:
+            return c
     return None
 
 
@@ -124,6 +135,9 @@ def _resolve_git_commit_followup(query: str, messages: list[dict[str, Any]]) -> 
     if not commits:
         return None
 
+    ref_cmd = _find_referenced_git_commit(messages)
+    ref = _find_commit_record(ref_cmd, commits) if ref_cmd else None
+
     asks_before = any(
         p in q
         for p in (
@@ -135,35 +149,50 @@ def _resolve_git_commit_followup(query: str, messages: list[dict[str, Any]]) -> 
             "prior commit",
             "earlier commit",
         )
-    ) or (q in {"before that?", "before that", "previous?", "previous"} and _find_referenced_git_commit(messages))
-    is_git_commit_topic = ("commit" in q and "git" in q) or ("commit" in q and _find_referenced_git_commit(messages)) or asks_before
+    ) or (q in {"before that?", "before that", "previous?", "previous", "earlier?", "earlier"} and bool(ref))
+    asks_about = any(p in q for p in ("what was it about", "what is it about", "about?", "commit message", "what was the message", "what did i commit"))
+    asks_when = any(p in q for p in ("when was", "when did", "what time", "when"))
+    asks_command = any(p in q for p in ("what was the command", "which command", "show the command", "exact command", "command"))
+    asks_last = any(w in q for w in ("last", "latest", "recent", "most recent", "previous", "what was", "my last"))
+    mentions_commit = "commit" in q
+
+    is_git_commit_topic = (
+        ("commit" in q and "git" in q)
+        or (mentions_commit and asks_last)
+        or (mentions_commit and asks_when)
+        or (mentions_commit and bool(ref))
+        or asks_before
+        or (bool(ref) and (asks_about or asks_when or asks_command or q in {"that one?", "that one", "it?"}))
+    )
 
     if asks_before and is_git_commit_topic:
-        ref = _find_referenced_git_commit(messages)
         if ref:
             for i, c in enumerate(commits):
-                if str(c.get("command")) == ref or str(c.get("cmd_norm")) == " ".join(ref.split()):
+                if c is ref or str(c.get("command")) == str(ref.get("command")):
                     if i + 1 < len(commits):
-                        return _format_commit_record(
-                            commits[i + 1],
-                            intro="Right before that, you ran",
-                        )
+                        return _format_commit_record(commits[i + 1], intro="Right before that, you ran")
                     return "I can see that commit in your captured terminal history, but I don’t have an earlier `git commit` recorded before it."
-        # Fallback: if they asked "before that" in a git-commit context, give the next most recent.
         if len(commits) > 1:
-            return _format_commit_record(
-                commits[1],
-                intro="The one before your most recent captured commit looks like",
-            )
+            return _format_commit_record(commits[1], intro="The one before your most recent captured commit looks like")
 
-    wants_last_git_commit = ("git" in q and "commit" in q and any(
-        w in q for w in ("last", "latest", "recent", "most recent", "previous", "what was")
-    ))
-    if wants_last_git_commit:
-        return _format_commit_record(
-            commits[0],
-            intro="Looks like your last captured commit was",
-        )
+    # Follow-ups about the commit we just discussed.
+    if ref and (asks_about or (mentions_commit and "message" in q)):
+        msg = _commit_message(str(ref.get("command") or ""))
+        when = _format_ts(ref.get("last_ts"))
+        if msg:
+            return f'It was about "{msg}" — that’s the commit message from `{ref.get("command")}` (captured {when} in `{ref.get("git_repo") or ref.get("cwd")}`).'
+        return f"I can see the command `{ref.get('command')}` (captured {when}), but I couldn’t parse a `-m` commit message from it."
+    if ref and asks_when and not asks_last and not asks_before and "commit" in (q + " commit"):
+        return f"You ran that commit on {_format_ts(ref.get('last_ts'))}: `{ref.get('command')}` (in `{ref.get('git_repo') or ref.get('cwd')}`)."
+    if ref and asks_command and not asks_before:
+        return _format_commit_record(ref, intro="The command was")
+
+    # Direct "last/recent commit" questions (including "when was my last commit message?").
+    wants_last_commit = is_git_commit_topic and (asks_last or asks_when or ("last commit" in q) or ("recent commit" in q))
+    if wants_last_commit:
+        return _format_commit_record(commits[0], intro="Looks like your last captured commit was")
+    if mentions_commit and asks_last:
+        return _format_commit_record(commits[0], intro="Looks like your last captured commit was")
     return None
 
 

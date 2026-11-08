@@ -6,7 +6,7 @@ The long-term product vision (live web search + synthesized, source-cited answer
 
 ## Current status
 
-Early development (`v0.2.0`). Implemented today:
+Early development (`v0.3.0`). Implemented today:
 
 - **Backend (FastAPI)** — `POST /api/chat` streams responses over **SSE**; `GET /health` for liveness.
 - **Ollama chat integration** — chat completions are streamed from a local Ollama model.

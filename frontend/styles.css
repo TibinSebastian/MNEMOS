@@ -178,6 +178,87 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Command / code formatting (copyable, ChatGPT-like) */
+.message__bubble .inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.92em;
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.22);
+  border-radius: 4px;
+  padding: 0.08em 0.35em;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+
+.message__bubble .inline-code:hover {
+  background: rgba(22, 163, 74, 0.16);
+}
+
+.message--user .message__bubble .inline-code {
+  color: #86efac;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.code-block-wrap {
+  margin: var(--space-2) 0;
+  border: 1px solid rgba(22, 163, 74, 0.28);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #0b1220;
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  background: rgba(22, 163, 74, 0.12);
+  border-bottom: 1px solid rgba(22, 163, 74, 0.22);
+  color: #86efac;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.copy-btn {
+  background: transparent;
+  color: #86efac;
+  border: 1px solid rgba(134, 239, 172, 0.35);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  background: rgba(22, 163, 74, 0.18);
+}
+
+.copy-btn:focus-visible {
+  outline: 2px solid #22c55e;
+  outline-offset: 1px;
+}
+
+.code-block {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  white-space: pre;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #22c55e;
+  background: transparent;
+}
+
+.code-block code {
+  color: inherit;
+  background: transparent;
+}
+
 .message--user {
   align-items: flex-end;
 }
