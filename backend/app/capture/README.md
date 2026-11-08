@@ -33,6 +33,25 @@ sqlite3 ~/.local/share/chatAgent/capture.db \
   "select cmd, use_count, datetime(last_ts,'unixepoch','localtime') as last_used, cwd, shell from terminal_commands order by last_ts desc limit 15;"
 ```
 
+## Semantic index (SQLite → ChromaDB, per architecture)
+
+`terminal_commands` is the **primary structured store (SQLite)**. Successful commands can be embedded and upserted into **ChromaDB** for semantic retrieval (so the orchestration/LLM layer can query relevant past commands “based on need”).
+
+```zsh
+# install deps (adds chromadb) if needed
+uv sync --project backend
+# pull an embedding-capable Ollama model
+ollama pull nomic-embed-text
+# index terminal_commands into ChromaDB (safe to re-run; upserts by cmd_norm)
+PYTHONPATH=/path/to/repo python3 -m backend.app.capture.vector_index
+# or: uv run --project backend python -m backend.app.capture.vector_index
+```
+
+- Embeddings use Ollama `POST /api/embed` (`OLLAMA_URL`, `OLLAMA_EMBED_MODEL` in [`backend/.env.example`](../../.env.example)).
+- Chroma persists under `${XDG_DATA_HOME:-~/.local/share}/chatAgent/chroma` (override `CHROMA_DIR`).
+- Retrieval endpoint (when backend is running): `GET /api/terminal/search?q=<query>&n=8`.
+- Indexing is **not** run in the shell hook hot path (keeps capture low-latency). Re-run the index command after new commands accumulate, or wire a scheduled/batch ingestion step later.
+
 ## Notes
 
 - Hooks export `CHATAGENT_SHELL` and call `python3 -m backend.app.capture.record` in the background; they add the repo root to `PYTHONPATH` based on their own location. `python3` is used for low-latency (stdlib-only recorder); `uv` remains for project/dependency management.
