@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .stub import stream_stub_reply
+from .llm import stream_chat_reply
 
 logger = logging.getLogger(__name__)
 
@@ -59,18 +59,18 @@ def _format_sse(event: dict[str, Any]) -> str:
 async def _event_stream(messages: list[ChatMessage]) -> AsyncIterator[str]:
     """Yield SSE-formatted strings, including a final error event on failure.
 
-    Wrapping the stub generator in a try/except means a failure during
+    Wrapping the generator in a try/except means a failure during
     streaming produces a visible "error" event rather than silently
     closing the connection, which the frontend renders inline on the
     assistant message.
     """
 
     try:
-        async for event in stream_stub_reply(
+        async for event in stream_chat_reply(
             [m.model_dump() for m in messages]
         ):
             yield _format_sse(event)
-    except Exception as exc:  # noqa: BLE001 — surface any stub failure to client
+    except Exception as exc:  # noqa: BLE001 — surface any backend failure to client
         logger.exception("chat stream failed")
         yield _format_sse({"type": "error", "message": str(exc) or exc.__class__.__name__})
 

@@ -107,6 +107,22 @@ def main() -> None:
         )
         assert clear is None, clear
 
+        # 5) CHATAGENT_CAPTURE_IGNORE glob patterns skip matching commands.
+        os.environ["CHATAGENT_CAPTURE_IGNORE"] = "curl*/api/terminal/*|wget*"
+        importlib.reload(rec_mod)
+        for cmd in (
+            "curl http://127.0.0.1:8000/api/terminal/search?q=foo",
+            "wget https://example.com/file",
+        ):
+            os.environ.update(_base_env(CHATAGENT_CMD=cmd))
+            rec_mod.record_from_env()
+        n_curl = _fetch_one(
+            db_mod.DB_PATH,
+            "SELECT COUNT(*) FROM terminal_commands WHERE cmd LIKE 'curl%' OR cmd LIKE 'wget%'",
+        )
+        assert n_curl == (0,), n_curl
+        del os.environ["CHATAGENT_CAPTURE_IGNORE"]
+
         print("ok")
 
 

@@ -1,8 +1,4 @@
-"""Runtime configuration loaded from environment variables / .env file.
-
-LLM and search provider keys will be added here when real providers are
-wired in. None are needed for the stub.
-"""
+"""Runtime configuration loaded from environment variables / .env file."""
 
 from __future__ import annotations
 

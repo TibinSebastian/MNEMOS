@@ -3,16 +3,30 @@
 Called from shell hooks with event data in env vars. Policy (early stage):
 - record only exit_code == 0
 - ignore normalized noise commands (e.g. clear)
+- ignore commands matching any glob in $CHATAGENT_CAPTURE_IGNORE
+  (pipe-separated; case-insensitive against cmd_norm). Example:
+    CHATAGENT_CAPTURE_IGNORE='curl*/api/terminal/*|curl*127.0.0.1*'
 - same normalized command (global) updates last_ts/use_count/latest context
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 import sys
 
 from .db import DB_PATH, connect, init_db
 
 IGNORE_CMDS = {"clear"}
+IGNORE_PATTERNS = tuple(
+    p.strip().lower()
+    for p in os.environ.get("CHATAGENT_CAPTURE_IGNORE", "").split("|")
+    if p.strip()
+)
+
+
+def _matches_ignore(cmd_norm: str) -> bool:
+    low = cmd_norm.lower()
+    return any(fnmatch.fnmatchcase(low, p) for p in IGNORE_PATTERNS)
 
 
 def _normalize_cmd(cmd: str) -> str:
@@ -27,7 +41,7 @@ def record_from_env() -> None:
 
     cmd = os.environ["CHATAGENT_CMD"]
     cmd_norm = _normalize_cmd(cmd)
-    if not cmd_norm or cmd_norm.lower() in IGNORE_CMDS:
+    if not cmd_norm or cmd_norm.lower() in IGNORE_CMDS or _matches_ignore(cmd_norm):
         return
 
     cwd = os.environ["CHATAGENT_CWD"]

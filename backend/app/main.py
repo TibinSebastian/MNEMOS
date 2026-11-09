@@ -35,16 +35,14 @@ def create_app() -> FastAPI:
         title="mrChatAGent",
         version="0.4.0",
         description=(
-            "Streams synthesized answers from web search results. "
-            "Currently backed by a stub; real LLM and search providers "
-            "will be wired in later."
+            "Streams chat completions from a local Ollama server, "
+            "optionally grounded in captured terminal-command history."
         ),
     )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
         allow_methods=["POST", "GET", "OPTIONS"],
         allow_headers=["*"],
     )

@@ -1,6 +1,5 @@
 """LLM backend: streams chat completions from a local Ollama server.
 
-Keeps the original `stream_stub_reply` name so routes_chat.py is untouched.
 Event vocabulary (must match frontend/app.js -> handleStreamEvent):
 
   {"type": "content",  "delta": "..."}
@@ -131,7 +130,7 @@ def _build_messages(
     return out
 
 
-async def stream_stub_reply(messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+async def stream_chat_reply(messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
     """Stream Ollama chat completion as SSE events."""
 
     settings = get_settings()
@@ -160,5 +159,4 @@ async def stream_stub_reply(messages: list[dict[str, Any]]) -> AsyncIterator[dic
                 if chunk.get("done"):
                     break
 
-    yield {"type": "sources", "sources": []}
     yield {"type": "done"}

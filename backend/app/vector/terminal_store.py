@@ -7,7 +7,9 @@ for semantic retrieval ("based on need"). IDs are keyed by `cmd_norm` so updates
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,26 @@ import chromadb
 from .embeddings import default_chroma_dir, embed_texts, resolve_embed_model, resolve_ollama_url
 
 COLLECTION_NAME = "terminal_commands"
+
+# Words that signal "sort by recency", not "match these tokens".
+_RECENCY_WORDS = frozenset((
+    "last", "latest", "recent", "most", "previous", "before", "earlier", "prior",
+))
+# Function words we drop before using tokens as content filters.
+_STOPWORDS = frozenset((
+    "a", "an", "and", "are", "did", "do", "find", "for", "i", "in", "is", "it",
+    "me", "my", "of", "on", "or", "ran", "run", "show", "that", "the", "to",
+    "was", "were", "what", "you",
+))
+_TOKEN_RE = re.compile(r"[a-z0-9_.\-/]+")
+
+
+def _parse_query(q: str) -> tuple[bool, list[str]]:
+    """Return (recency_signal, content_tokens) parsed from a free-form query."""
+    toks = _TOKEN_RE.findall((q or "").lower())
+    recency = any(t in _RECENCY_WORDS for t in toks)
+    content = [t for t in toks if t not in _RECENCY_WORDS and t not in _STOPWORDS]
+    return recency, content
 
 
 def _capture_db_path() -> Path:
@@ -29,6 +51,7 @@ def _chroma_dir(chroma_dir: str | None = None) -> str:
     return path
 
 
+@lru_cache(maxsize=4)
 def _get_collection(chroma_dir: str | None = None):
     client = chromadb.PersistentClient(path=_chroma_dir(chroma_dir))
     return client.get_or_create_collection(
@@ -134,38 +157,28 @@ def search_terminal_commands_recent(
     n: int = 6,
     db_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Structured recency/keyword lookup from SQLite (complements semantic search)."""
-    if not query or not query.strip():
+    """Token-driven lookup from SQLite (complements semantic search).
+
+    Content tokens AND-filter against `cmd`; recency words sort by `last_ts`
+    (otherwise by `use_count`). No tool-specific branches — everything is
+    driven by the query itself.
+    """
+    recency, content = _parse_query(query)
+    if not (recency or content):
         return []
     path = db_path or _capture_db_path()
     if not path.exists():
         return []
-    q = query.lower()
-    # Extract simple intent hints; keep it cheap and local.
-    wants_git = "git" in q
-    wants_commit = "commit" in q
-    wants_last = any(w in q for w in ("last", "latest", "recent", "most recent", "previous", "before that", "before", "earlier", "prior"))
-    if not (wants_last or wants_git or wants_commit):
-        return []
 
     clauses = ["1=1"]
     params: list[Any] = []
-    if wants_git and wants_commit:
-        # Actual git commit invocations (avoid matching search URLs/tooling text).
+    for t in content:
         clauses.append("lower(cmd) LIKE ?")
-        params.append("%git commit%")
-        clauses.append("lower(cmd) NOT LIKE ?")
-        params.append("curl%/api/terminal/search%")
-    else:
-        if wants_git:
-            clauses.append("lower(cmd) LIKE ?")
-            params.append("%git%")
-        if wants_commit:
-            clauses.append("lower(cmd) LIKE ?")
-            params.append("%commit%")
+        params.append(f"%{t}%")
+    order = "last_ts DESC" if recency else "use_count DESC, last_ts DESC"
     sql = (
         "SELECT cmd, cmd_norm, cwd, git_repo, session_id, shell, use_count, first_ts, last_ts "
-        f"FROM terminal_commands WHERE {' AND '.join(clauses)} ORDER BY last_ts DESC LIMIT ?"
+        f"FROM terminal_commands WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?"
     )
     params.append(max(1, min(n, 20)))
     with sqlite3.connect(path) as c:
@@ -241,17 +254,19 @@ def search_terminal_commands(
         if not merged:
             raise
 
-    # For "last/recent" intent, prioritize most recent among results.
-    ql = query.lower()
-    wants_git_commit = "git" in ql and "commit" in ql
-
-    def _is_actual_git_commit(r: dict[str, Any]) -> bool:
-        cmd = str(r.get("command") or "").lower()
-        return "git commit" in cmd and "curl" not in cmd.split(":/", 1)[0]
-
-    if any(w in ql for w in ("last", "latest", "recent", "most recent", "previous", "before", "earlier", "prior")):
-        if wants_git_commit:
-            merged.sort(key=lambda r: (0 if _is_actual_git_commit(r) else 1, -float(r.get("last_ts") or 0)))
-        else:
-            merged.sort(key=lambda r: float(r.get("last_ts") or 0), reverse=True)
+    # Recency words in the query → prioritize most recent among results.
+    recency, _ = _parse_query(query)
+    if recency:
+        merged.sort(key=lambda r: float(r.get("last_ts") or 0), reverse=True)
     return merged[: max(1, min(n, 50))]
+
+
+if __name__ == "__main__":
+    # Smoke check for the query parser; run: python -m backend.app.vector.terminal_store
+    assert _parse_query("") == (False, [])
+    assert _parse_query("what was my last git commit") == (True, ["git", "commit"])
+    assert _parse_query("show me recent docker ps") == (True, ["docker", "ps"])
+    assert _parse_query("find all npm install") == (False, ["all", "npm", "install"])
+    r, toks = _parse_query("LATEST  Git-Push")
+    assert r is True and toks == ["git-push"], (r, toks)
+    print("ok")

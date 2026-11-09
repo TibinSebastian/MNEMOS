@@ -41,14 +41,36 @@
     // Track whether the user has scrolled away from the bottom so we don't
     // yank the viewport while they're reading earlier content.
     stuckToBottom: true,
+    // AbortController for the in-flight fetch; null when idle.
+    abort: null,
   };
 
-  // ----- Session (cleared on page load/reload) -----------------------------
+  // ----- Session (persisted across reloads; cleared by the header button) --
 
   const SESSION_KEY = "mrchatagent:conversation:v1";
 
-  function saveSession() { /* intentionally no-op: session is cleared on reload */ }
-  function loadSession() { /* intentionally no-op: session is cleared on reload */ }
+  function saveSession() {
+    try {
+      // Persist only finalized messages; drop pending/error placeholders.
+      const clean = state.messages
+        .filter((m) => !m.pending && !m.error)
+        .map((m) => ({ role: m.role, content: m.content, sources: m.sources }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(clean));
+    } catch (e) {}
+  }
+
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        state.messages = parsed.filter(
+          (m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+        );
+      }
+    } catch (e) {}
+  }
 
   // ----- Helpers -----------------------------------------------------------
 
@@ -133,6 +155,7 @@
       messageListEl.hidden = true;
       messageListEl.innerHTML = "";
       saveSession();
+      updateClearButton();
       return;
     }
 
@@ -145,6 +168,7 @@
     messageListEl.innerHTML = html;
     scrollToBottom();
     saveSession();
+    updateClearButton();
   }
 
   function renderMessage(m, idx) {
@@ -250,12 +274,19 @@
     try {
       await streamChat(payload);
     } catch (err) {
-      const assistantMsg = state.messages[state.messages.length - 1];
-      assistantMsg.pending = false;
-      assistantMsg.error = err && err.message ? err.message : String(err);
-      render();
+      if (err && err.name === "AbortError") {
+        // User cleared the chat mid-stream; nothing to show.
+      } else {
+        const assistantMsg = state.messages[state.messages.length - 1];
+        if (assistantMsg) {
+          assistantMsg.pending = false;
+          assistantMsg.error = err && err.message ? err.message : String(err);
+          render();
+        }
+      }
     } finally {
       state.inflight = false;
+      state.abort = null;
       updateSendButton();
       inputEl.focus();
     }
@@ -263,6 +294,7 @@
 
   async function streamChat(payload) {
     const url = API_BASE_URL + "/api/chat";
+    state.abort = new AbortController();
 
     let response;
     try {
@@ -273,8 +305,10 @@
           Accept: "text/event-stream",
         },
         body: JSON.stringify(payload),
+        signal: state.abort.signal,
       });
     } catch (networkErr) {
+      if (networkErr && networkErr.name === "AbortError") throw networkErr;
       throw new Error(
         "Cannot reach backend at " +
           url +
@@ -396,11 +430,20 @@
   // ----- New conversation --------------------------------------------------
 
   function startNewConversation() {
-    if (state.inflight) return;
+    if (state.messages.length > 0 &&
+        !confirm("Clear this conversation? This cannot be undone.")) {
+      return;
+    }
+    if (state.abort) state.abort.abort();
     state.messages = [];
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
     render();
+    updateClearButton();
     inputEl.focus();
+  }
+
+  function updateClearButton() {
+    newConversationBtn.disabled = state.messages.length === 0;
   }
 
   // ----- Copy (code/commands) -----------------------------------------------
@@ -489,11 +532,11 @@
     });
   });
 
-  // Initial render and focus.
-  // Clear conversation on every page load/reload (active view starts fresh).
-  try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-  state.messages = [];
+  // Initial render and focus. Session is restored from localStorage;
+  // use the "New conversation" button to explicitly clear it.
+  loadSession();
   render();
   updateSendButton();
+  updateClearButton();
   inputEl.focus();
 })();
