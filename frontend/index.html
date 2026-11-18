@@ -1,64 +1,12 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mrChatAGent</title>
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-  <header class="app-header">
-    <div class="app-header__title">mrChatAGent</div>
-    <button id="new-conversation" class="app-header__button" type="button" title="Clear the current conversation">
-      Clear chat
-    </button>
-  </header>
-
-  <main id="messages" class="messages" aria-live="polite">
-    <!-- Empty state: shown when state.messages is empty -->
-    <div id="empty-state" class="empty-state">
-      <h1 class="empty-state__title">Ask anything</h1>
-      <p class="empty-state__subtitle">
-        mrChatAGent helps you chat locally and answer from grounded context when available.
-      </p>
-      <ul class="suggestions" role="list">
-        <li>
-          <button class="suggestion" type="button" data-prompt="What are the latest breakthroughs in quantum computing and what are their potential impacts on cryptography?">
-            Latest breakthroughs in quantum computing
-          </button>
-        </li>
-        <li>
-          <button class="suggestion" type="button" data-prompt="Summarize the current state of fusion energy research and which approaches look most promising.">
-            Current state of fusion energy research
-          </button>
-        </li>
-        <li>
-          <button class="suggestion" type="button" data-prompt="What changed in the EU AI Act in the last year, and what does it mean for startups deploying models?">
-            Recent changes in the EU AI Act
-          </button>
-        </li>
-      </ul>
-    </div>
-
-    <!-- Messages are rendered into here by app.js -->
-    <div id="message-list" class="message-list" hidden></div>
-  </main>
-
-  <form id="composer" class="composer" autocomplete="off">
-    <textarea
-      id="composer-input"
-      class="composer__input"
-      rows="1"
-      placeholder="Ask a question..."
-      aria-label="Ask a question"
-    ></textarea>
-    <button id="composer-send" class="composer__send" type="submit" disabled>
-      Send
-    </button>
-  </form>
-
-  <script src="config.js"></script>
-  <script src="config.local.js" onerror="window.__localConfigMissing=true"></script>
-  <script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chat Agent</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>

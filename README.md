@@ -1,137 +1,130 @@
-# mrChatAGent
+# Chat Agent (merged app)
 
-mrChatAGent is a local, privacy-minded conversational agent project. It aims to help you ask questions in natural language and get useful, grounded answers — combining an LLM (via [Ollama](https://ollama.com/)) with local context such as your captured terminal history.
+LangGraph + FastAPI chat backend with **SSE** streaming, **MCP**-assisted retrieval, and a **React (Vite)** frontend.
 
-The long-term product vision (live web search + synthesized, source-cited answers) is described in [`docs/user_story.md`](docs/user_story.md). The intended system topology is in [`project_architecture.mermaid`](project_architecture.mermaid), [`storage_architecture.png`](storage_architecture.png), and [`docs/architecture.mermaid`](docs/architecture.mermaid).
+## What’s in this repo
 
-## Current status
+- **`app/`** — Main FastAPI app (LangGraph orchestration, Redis sessions/history, LLM gateway, MCP clients, terminal/vector helpers).
+- **`frontend/`** — React UI (Vite). Dev server proxies `/api` to the backend.
+- **`peek_redis.py`** — Debug helper to inspect encrypted session/history keys in Redis.
 
-Early development (`v0.4.0`). Implemented today:
+Legacy Streamlit UI was removed; the UI is the React app in `frontend/`.
 
-- **Backend (FastAPI)** — `POST /api/chat` streams responses over **SSE**; `GET /health` for liveness.
-- **Ollama chat integration** — chat completions are streamed from a local Ollama model.
-- **Terminal capture** — optional `bash`/`zsh` hooks record **successful** commands into a local SQLite DB (`terminal_commands`), deduplicated by normalized command with `last_used` / `use_count`.
-- **Semantic retrieval (SQLite → ChromaDB)** — terminal commands can be embedded with an Ollama embedding model and indexed into **ChromaDB**; `GET /api/terminal/search` provides retrieval. Chat can use retrieved terminal history as grounded context for relevant questions (e.g., commit/history follow-ups).
-- **Frontend** — a static chat UI (`frontend/`) that talks to the backend SSE API.
+## Requirements
 
-Not fully implemented yet (see architecture/docs): live web-search synthesis with citations, full ingestion/parsing engine (repos/markdown/bookmarks/docs/file watchers/AST), FTS5/BM25 hybrid fusion across all sources, full orchestration/reranking pipeline, CLI/global hotkey/desktop overlay.
+- Python **3.12+**
+- [uv](https://docs.astral.sh/uv/) (recommended) or pip
+- Redis (used for sessions/message history)
+- Optional but used by features:
+  - **Ollama** if `LLM_PROVIDER=ollama` (and for terminal embeddings/indexing flows in `app/terminal`, `app/vector`)
+  - Node.js (for `frontend/`)
 
-## Repository layout
+## Quick start
 
-```text
-backend/
-  app/                  # FastAPI app, chat routes, config, capture, vector retrieval
-  .env.example          # backend configuration template
-  pyproject.toml
-frontend/               # static chat UI (index.html, app.js, config.js)
-docs/                   # product/design docs (user story, architecture, contracts, etc.)
-project_architecture.mermaid
-storage_architecture.png
-LICENSE
-README.md
-```
+### 1) Backend
 
-## Tech stack
-
-- **Python**: `>= 3.12`
-- **Backend**: FastAPI, Uvicorn, Pydantic Settings, HTTPX
-- **LLM/embeddings**: [Ollama](https://ollama.com/) (local) — chat model + embedding model
-- **Storage**: SQLite (primary capture store), [ChromaDB](https://www.trychroma.com/) (vector index)
-- **Frontend**: static HTML/CSS/JS
-
-## Prerequisites
-
-- Python 3.12+
-- [`uv`](https://docs.astral.sh/uv/) (recommended for backend dependency management)
-- [Ollama](https://ollama.com/) running locally
-- A chat model pulled in Ollama (example): `ollama pull gemma3:1b`
-- For semantic terminal search: an embedding model pulled (example): `ollama pull nomic-embed-text`
-
-## Setup
-
-From the repository root:
+From repo root (`/opt/chatbot`):
 
 ```bash
-cd backend
 uv sync
-cp .env.example .env
-# edit backend/.env as needed (OLLAMA_URL, OLLAMA_MODEL, etc.)
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8006
 ```
 
-Key `backend/.env` settings (see [`backend/.env.example`](backend/.env.example)):
+API docs: `http://localhost:8006/docs`
 
-```env
-OLLAMA_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=gemma3:1b
-OLLAMA_EMBED_MODEL=nomic-embed-text
-# CHROMA_DIR=~/.local/share/chatAgent/chroma
-TERMINAL_SHELL=zsh   # bash | zsh (documents which capture hook to install)
-```
-
-## Run
-
-### 1) Start the backend
-
-From the repository root:
-
-```bash
-uv run --project backend uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Check: `curl http://127.0.0.1:8000/health`
-
-### 2) Serve the frontend
-
-Serve the frontend on a **different port** than the backend (backend defaults to `:8000`; [`frontend/config.js`](frontend/config.js) points to `http://127.0.0.1:8000`):
+### 2) Frontend (dev)
 
 ```bash
 cd frontend
-python3 -m http.server 5500
+npm install
+npm run dev
 ```
 
-Open `http://localhost:5500`. Ensure `backend/.env` `CORS_ORIGINS` includes your frontend origin (`5500` is in the example).
+Vite default: `http://localhost:5173` (proxies `/api` → `http://localhost:8006`).
 
-## Terminal capture (optional)
+## API (current)
 
-Captures **successful** shell commands (no stdout/stderr) into SQLite and supports semantic retrieval.
+Base path: **`/api/v1/chatbot`** (no `root_path` prefix in the app).
 
-- **zsh**: source [`backend/app/capture/hook_zshrc`](backend/app/capture/hook_zshrc) from `~/.zshrc`
-- **bash**: source [`backend/app/capture/bash_hook.sh`](backend/app/capture/bash_hook.sh) from `~/.bashrc`
+| Method | Path | Notes |
+|--------|------|-------|
+| `GET` | `/api/v1/chatbot/` | Health |
+| `POST` | `/api/v1/chatbot/chat` | **SSE** stream (`text/event-stream`). Body: `{ "message": "...", "session_id": "..." }` (optional). Events: `session`, `content`, `done`, `error` |
+| `GET` | `/api/v1/chatbot/history/{session_id}` | Message history |
+| `GET` | `/api/v1/chatbot/session/{session_id}` | Session info |
+| `GET` | `/api/v1/chatbot/sessions` | List sessions |
+| `DELETE` | `/api/v1/chatbot/session/{session_id}` | Delete session |
 
-Initialize the capture DB:
+Language selection was removed; responses are generated in **English** by default prompts.
+
+## LangGraph flow (nodes)
+
+Defined in `app/graph.py`:
+
+1. **`supervisor`** (`app/nodes/supervisor.py`) — routes to intent detection or ends if a response is already set.
+2. **`intent_detect`** (`app/nodes/intent_detect.py`) — **LLM-inferred** intent (no fixed enum). Writes `detected_intent` / `intent_reason` into `TurnScope`.
+3. **`mcp_retrieval`** (`app/nodes/mcp_retrieval_async.py`, uses `app.mcp_client`) — fetches context via MCP (intent-aware selection among terminal/websearch/filesystem hints), stores in `TurnScope.retrieved_context`.
+4. **`generate_response`** (`app/nodes/response_generation.py`) — calls `app.services.chat_service` (LLM gateway) with history + retrieved context; sets final response.
+
+There is also a sync wrapper `app/nodes/mcp_retrieval.py` (`mcp_retrieval_node`) for non-async graph contexts; the active async node is registered as `mcp_retrieval_node_async` in the graph.
+
+## MCP servers (stdio)
+
+Launched as subprocesses by `app/mcp_client.py` (default config in code):
+
+- **terminal-mcp** (`app/mcp_servers/terminal_mcp/server.py`) — searches terminal history (SQLite + Chroma under `app.vector` / `app.terminal` helpers).
+- **filesystem-mcp** (`app/mcp_servers/filesystem_mcp/server.py`) — `read_file`, `list_dir` with allowed roots (default `/opt/chatbot`; override `FS_MCP_ROOTS`).
+- **websearch-mcp** (`app/mcp_servers/websearch_mcp/server.py`) — web search via `ddgs`.
+
+`retrieve_context_via_mcp` uses the inferred intent to bias which sources are queried (heuristic keywords); if uncertain it may query terminal + websearch.
+
+## LLM gateway
+
+`app/llm/gateway.py` supports **OpenAI** or **Ollama** (via env/YAML settings in `app/config`).
+
+Common env vars (see `app/config/settings.py` / your env files):
+
+- `LLM_PROVIDER` (`openai` | `ollama`) or set in YAML `llm.provider`
+- OpenAI: `OPENAI_API_KEY`, `OPENAI_MODEL` (or `llm.model` in YAML)
+- Ollama: `OLLAMA_BASE_URL` / `OLLAMA_URL`, `OLLAMA_MODEL`, `OLLAMA_EMBED_MODEL`
+
+## Configuration
+
+- YAML: `app/config/config.yaml` (+ env-specific files under `app/config/envs/` as used by `Settings.load_settings()`).
+- Redis, session, and app settings are read from that config plus environment/aliases (see `app/config/settings.py`).
+
+## Terminal capture & indexing (optional)
+
+Code lives in `app/terminal/` and `app/vector/`. Typical paths (respecting `XDG_DATA_HOME`, `CHATAGENT_DB`, `CHROMA_DIR`):
+
+- SQLite capture DB: `~/.local/share/chatAgent/capture.db`
+- Chroma directory: `~/.local/share/chatAgent/chroma`
+
+Indexing example (if you use the vector flow):
 
 ```bash
-python3 -m backend.app.capture.db init
+uv run python -m app.terminal.vector_index
 ```
 
-See [`backend/app/capture/README.md`](backend/app/capture/README.md) for details, privacy notes, and troubleshooting.
-
-## Semantic index (terminal history)
-
-Index captured `terminal_commands` into ChromaDB (safe to re-run; upserts by normalized command). Not run in the shell hook to keep capture low-latency.
+## Debugging Redis
 
 ```bash
-PYTHONPATH=/path/to/chatAgent python3 -m backend.app.capture.vector_index
-# or: uv run --project backend python -m backend.app.capture.vector_index
+uv run python peek_redis.py
+uv run python peek_redis.py <session_id>
 ```
 
-Test retrieval:
+Uses settings from `app.config.settings` (host/port/password/db, tenant/env for key patterns).
+
+## Frontend build
 
 ```bash
-curl "http://127.0.0.1:8000/api/terminal/search?q=git%20commit&n=5"
+cd frontend
+npm install
+npm run build
+npm run preview
 ```
 
-## Documentation
+## Notes
 
-- [`docs/user_story.md`](docs/user_story.md) — product requirements and acceptance criteria
-- [`docs/architecture.mermaid`](docs/architecture.mermaid) — target service topology
-- [`project_architecture.mermaid`](project_architecture.mermaid) / [`storage_architecture.png`](storage_architecture.png) — project & storage architecture views
-- [`docs/tech-choices.md`](docs/tech-choices.md), [`docs/services.md`](docs/services.md), [`docs/contracts.md`](docs/contracts.md), [`docs/external-deps.md`](docs/external-deps.md)
-
-## Contributing
-
-Read the docs above before making changes that affect product scope or architecture. Keep design docs in sync with structural changes. Backend code lives under `backend/`, frontend under `frontend/`.
-
-## License
-
-[MIT](LICENSE) © 2026 Tibin Sebastian
+- Intents are **not** a fixed enum: the model proposes a short `snake_case` label each turn (stored as `detected_intent`).
+- The old `POST` non-stream chat contract was replaced by **SSE** on `POST /api/v1/chatbot/chat`.
