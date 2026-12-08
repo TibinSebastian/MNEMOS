@@ -12,6 +12,7 @@ from datetime import datetime
 
 from app.infra.redis_client import redis_client
 from app.infra.audit_logger import audit_trail
+from app.infra.encryption import encryptor
 from app.config.settings import settings
 
 logger = logging.getLogger(__name__)

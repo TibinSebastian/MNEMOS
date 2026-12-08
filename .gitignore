@@ -1,8 +1,26 @@
-# python package
+# python
 .venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# frontend
+frontend/node_modules/
+frontend/dist/
 
 # secrets
 .env
+.env.*
+.env.*.local
+!.env.example
+!.env.*.example
+app/config/envs/.env.personal
+app/config/envs/.env.*.local
 .claude/
 CLAUDE.md
 
@@ -11,3 +29,8 @@ CLAUDE.md
 
 # diagrams
 *.mermaid
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
