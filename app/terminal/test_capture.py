@@ -122,7 +122,7 @@ def main() -> None:
             "SELECT COUNT(*) FROM terminal_commands WHERE cmd LIKE 'curl%' OR cmd LIKE 'wget%'",
         )
         assert n_curl == (0,), n_curl
-        del os.environ["CHATAGENT_CAPTURE_IGNORE"]
+        os.environ.pop("MNEMOS_CAPTURE_IGNORE", None)
 
         print("ok")
 

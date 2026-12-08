@@ -1,8 +1,8 @@
 """Vector store integration (ChromaDB) for semantic retrieval.
 
 Architecture: SQLite is the primary structured store; embeddings are indexed into
-ChromaDB (local/persistent). Retrieval queries Chroma and can be consumed by the
-orchestration/LLM layer "based on need".
+ChromaDB (local/persistent). The generic memory layer lives in `app.memory`; this
+package retains the terminal-history index.
 """
 from __future__ import annotations
 

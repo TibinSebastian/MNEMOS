@@ -12,6 +12,7 @@ session:
 llm:
   model: "gpt-5-nano"
   temperature: 0.2
+  provider: "ollama"  # ollama | openai; OLLAMA_MODEL / OPENAI_MODEL override `model`
 
 redis:
   host: "localhost"

@@ -17,8 +17,7 @@ from app.api.schemas import (
 from app.config.settings import settings
 from app.services.session_service import session_manager
 from app.redis_services.message_history_store import message_history_store
-from app.mcp_client import retrieve_context_via_mcp
-from app.services.chat_service import chat_service
+from app.pipeline import stream_turn
 
 logger = logging.getLogger(__name__)
 
@@ -67,18 +66,8 @@ async def _sse_event_stream(session_id: str, tenant: str, user_message: str) -> 
             if content:
                 history.append({"role": turn.get("role"), "message": content})
 
-        try:
-            ctx = await retrieve_context_via_mcp(user_message)
-        except Exception as e:
-            logger.exception("MCP retrieval failed")
-            ctx = f"(MCP retrieval error: {e})"
-
         full_reply = ""
-        async for delta in chat_service.stream_reply(
-            user_input=user_message,
-            history=history,
-            extra_context=ctx or "",
-        ):
+        async for delta in stream_turn(user_message, history=history):
             full_reply += delta
             yield _format_sse({"type": "content", "delta": delta})
 
@@ -96,7 +85,7 @@ async def _sse_event_stream(session_id: str, tenant: str, user_message: str) -> 
 async def chat_endpoint(request: ChatRequest, req: Request):
     """SSE streaming chat endpoint."""
     session_id, session = await _get_or_create_chat_session(request, req)
-    tenant = session.state.session_state.tenant
+    tenant = session.tenant
     user_message = request.message
 
     return StreamingResponse(

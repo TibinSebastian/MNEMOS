@@ -15,6 +15,7 @@ import os
 import sys
 
 from .db import DB_PATH, connect, init_db
+from app.memory.redact import redact
 
 IGNORE_CMDS = {"clear"}
 IGNORE_PATTERNS = tuple(
@@ -39,7 +40,7 @@ def record_from_env() -> None:
     if exit_code != 0:
         return
 
-    cmd = os.environ["CHATAGENT_CMD"]
+    cmd = redact(os.environ["CHATAGENT_CMD"])
     cmd_norm = _normalize_cmd(cmd)
     if not cmd_norm or cmd_norm.lower() in IGNORE_CMDS or _matches_ignore(cmd_norm):
         return

@@ -4,20 +4,15 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 
+from app.capabilities.websearch import web_search as _web_search
+
 mcp = FastMCP("websearch-mcp")
 
 
 @mcp.tool()
 def web_search(query: str, max_results: int = 5) -> list[dict]:
     """Search the web using DuckDuckGo (open-source). Returns list of {title, href, body}."""
-    try:
-        from ddgs import DDGS
-
-        with DDGS() as ddgs:
-            results = list(ddgs.text(query, max_results=min(max(int(max_results), 1), 10)))
-        return [{"title": r.get("title"), "href": r.get("href"), "body": r.get("body")} for r in results]
-    except Exception as e:
-        return [{"error": f"web_search failed: {e}"}]
+    return _web_search(query, max_results)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,10 @@
 import uuid
 import logging
-import asyncio
 from typing import Dict, Any, Optional, Tuple
 from datetime import datetime
 
-from app.graph import create_workflow_graph
-from app.state import AgentState, SessionState, LinguisticContext, TurnScope
+from app.state import SessionState
+from app.pipeline import run_turn
 from app.config.settings import settings
 from app.redis_services.conversation_store import conversation_store
 from app.redis_services.message_history_store import message_history_store
@@ -23,19 +22,18 @@ class ChatSession:
     """
 
     def __init__(self, session_id: str):
-        self.state = AgentState()
+        self.session_state = SessionState()
         self.session_id = session_id
-        self.graph = create_workflow_graph()
         self.created_at = datetime.utcnow()
 
     @property
     def tenant(self) -> str:
-        return self.state.session_state.tenant
+        return self.session_state.tenant
 
     async def _save_to_data_layer(self):
         """Save the session state via the conversation store."""
-        self.state.session_state.updated_at = datetime.utcnow().isoformat()
-        conversation_data = self.state.session_state.model_dump()
+        self.session_state.updated_at = datetime.utcnow().isoformat()
+        conversation_data = self.session_state.model_dump()
         return conversation_store.save_conversation(self.session_id, self.tenant, conversation_data)
 
     async def _load_from_data_layer(self) -> bool:
@@ -51,7 +49,7 @@ class ChatSession:
                 if k in SessionState.model_fields:
                     filtered_data[k] = v
 
-            self.state.session_state = SessionState(**filtered_data)
+            self.session_state = SessionState(**filtered_data)
             return True
         except Exception as e:
             logger.error(f"Failed to load conversation: {e}")
@@ -69,7 +67,7 @@ class ChatSession:
             lang=turn.get("lang", "en")
         )
 
-    async def send_message_async(self, user_message: str) -> AgentState:
+    async def send_message_async(self, user_message: str) -> str:
         # Load history from the store
         turns = message_history_store.get_messages(self.session_id, self.tenant, HISTORY_LIMIT)
 
@@ -79,14 +77,8 @@ class ChatSession:
             if content:
                 messages.append({"role": turn.get("role"), "message": content})
 
-        # Pass history to graph (No scrubbing)
-        self.state.linguistic_context = LinguisticContext(messages=messages)
-        self.state.turn_scope = TurnScope(user_input=user_message)
-
-        loop = asyncio.get_event_loop()
-        result_dict = await loop.run_in_executor(None, self.graph.invoke, self.state)
-        final_state = AgentState.model_validate(result_dict)
-        self.state.session_state = final_state.session_state
+        # Run the plain-async turn pipeline (intent -> retrieval -> generation)
+        response = await run_turn(user_message, history=messages)
 
         await self._save_to_data_layer()
 
@@ -98,14 +90,14 @@ class ChatSession:
                 "lang": "en"
             })
 
-            if final_state.turn_scope.response:
+            if response:
                 self._add_turn({
                     "role": "assistant",
-                    "message": final_state.turn_scope.response,
+                    "message": response,
                     "lang": "en"
                 })
 
-        return final_state
+        return response
 
 
 class SessionManager:
@@ -127,7 +119,7 @@ class SessionManager:
             tenant = settings.app.default_tenant
 
         session = ChatSession(session_id=session_id)
-        session.state.session_state.tenant = tenant
+        session.session_state.tenant = tenant
 
         await session._load_from_data_layer()
 
@@ -148,7 +140,7 @@ class SessionManager:
             tenant = settings.app.default_tenant
 
         session = ChatSession(session_id=session_id)
-        session.state.session_state.tenant = tenant
+        session.session_state.tenant = tenant
         if await session._load_from_data_layer():
             self.sessions[session_id] = {
                 'session': session,
@@ -167,7 +159,7 @@ class SessionManager:
 
         return {
             "session_id": session_id,
-            "tenant": session.state.session_state.tenant,
+            "tenant": session.session_state.tenant,
             "created_at": session.created_at.isoformat(),
             "message_count": len(message_history_store.get_messages(session_id, session.tenant, HISTORY_LIMIT))
         }
