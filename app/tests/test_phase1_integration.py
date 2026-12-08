@@ -259,11 +259,13 @@ def main() -> None:
 
         # API/streaming/cancellation/session isolation/health endpoint
         from app.main import app
+        import app.api.routes as routes_mod
         # stub pipeline & history
         async def fake_stream(*a, **k):
             yield "hello"
             yield " world"
         pipeline.stream_turn = fake_stream  # type: ignore[assignment]
+        routes_mod.stream_turn = fake_stream  # type: ignore[assignment]
         client = TestClient(app)
         r = client.get("/api/v1/chatbot/?mode=readiness")
         assert r.status_code == 200
@@ -283,6 +285,7 @@ def main() -> None:
             yield "part"
             await asyncio.sleep(10)
         pipeline.stream_turn = slow_stream  # type: ignore[assignment]
+        routes_mod.stream_turn = slow_stream  # type: ignore[assignment]
         async def cancel_case():
             gen = _sse_event_stream("sess-c", "personal", "default", "turn-cancel", "cancel me")
             aiter = gen.__aiter__()
