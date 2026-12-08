@@ -235,6 +235,10 @@ Memory config (`app/config/config.yaml` `memory:`): `enabled`, `namespace_defaul
 - Chat streaming uses normal context injection (not automatic grounded-synthesis rewrite); `synthesize` tool/wrapper is available for grounded answers.
 - Redis is still used for session/message history; durable memory is SQLite/Chroma.
 
+## Local runtime data
+
+Runtime DB/log files (`*.db`, `*.sqlite*`, `*.log`) are gitignored. Memory defaults to `~/.local/share/mnemos/` (`MNEMOS_MEMORY_DB`, `CHROMA_DIR`, `MNEMOS_DB`); do not commit local capture/memory DBs.
+
 ## Testing & CI
 
 Tests are self-contained runnable scripts (no pytest, no external API/Ollama/Redis required; fake embedders/stubs used):
