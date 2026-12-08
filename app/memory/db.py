@@ -11,6 +11,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from app.memory.migrations import migrate
+
 _INIT_LOCK = threading.Lock()
 _INITIALIZED: set[str] = set()
 
@@ -88,13 +90,17 @@ def init_db(db_path: Path | None = None) -> None:
     with _INIT_LOCK:
         if key in _INITIALIZED:
             return
-        with connect(path) as c:
-            c.executescript(SCHEMA)
+        conn = connect(path)
+        try:
+            conn.executescript(SCHEMA)
             try:
-                c.executescript(FTS_SCHEMA)
+                conn.executescript(FTS_SCHEMA)
             except sqlite3.OperationalError:
                 # FTS5 unavailable in this SQLite build; retrieval falls back to LIKE.
                 pass
+            migrate(conn)
+        finally:
+            conn.close()
         _INITIALIZED.add(key)
 
 
@@ -122,3 +128,13 @@ def has_fts(db_path: Path | None = None) -> bool:
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memories_fts'"
         ).fetchone()
     return row is not None
+
+
+def require_scope(tenant: str | None, namespace: str | None) -> tuple[str, str]:
+    t = (tenant or "").strip()
+    n = (namespace or "").strip()
+    if not t:
+        raise ValueError("tenant is required")
+    if not n:
+        raise ValueError("namespace is required")
+    return t, n

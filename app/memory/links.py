@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 from app.memory import store
-from app.memory.db import session
+from app.memory.db import require_scope, session
 
 
 def _exists(c, memory_id: str, tenant: str, namespace: str) -> bool:
@@ -26,11 +26,12 @@ def add_link(
     src_id: str,
     dst_id: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     relation: str = "related",
     weight: float = 1.0,
 ) -> dict[str, Any]:
+    tenant, namespace = require_scope(tenant, namespace)
     with session() as c:
         if not _exists(c, src_id, tenant, namespace):
             raise ValueError(f"source memory not found: {src_id}")
@@ -47,11 +48,12 @@ def add_link(
 def neighbors(
     memory_id: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     direction: str = "both",
     relation: str | None = None,
 ) -> list[dict[str, Any]]:
+    tenant, namespace = require_scope(tenant, namespace)
     where = ["tenant=?", "namespace=?"]
     params: list[Any] = [tenant, namespace]
     if direction == "out":
@@ -94,11 +96,12 @@ def neighbors(
 def traverse(
     memory_id: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     depth: int = 2,
     relation: str | None = None,
 ) -> dict[str, Any]:
+    tenant, namespace = require_scope(tenant, namespace)
     depth = max(1, min(int(depth), 4))
     visited = {memory_id}
     frontier = [memory_id]

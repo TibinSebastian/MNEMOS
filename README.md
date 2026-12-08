@@ -85,22 +85,26 @@ Base path: **`/api/v1/chatbot`**.
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `GET` | `/api/v1/chatbot/` | Health |
-| `POST` | `/api/v1/chatbot/chat` | **SSE** stream (`text/event-stream`). Body: `{ "message": "...", "session_id": "..." }` (optional). Events: `session`, `content`, `done`, `error` |
-| `GET` | `/api/v1/chatbot/history/{session_id}` | Message history |
-| `GET` | `/api/v1/chatbot/session/{session_id}` | Session info |
-| `GET` | `/api/v1/chatbot/sessions` | List sessions |
-| `DELETE` | `/api/v1/chatbot/session/{session_id}` | Delete session |
+| `GET` | `/api/v1/chatbot/?mode=readiness|liveness` | Health report. Preserves `status/timestamp/services`; adds `mode` and per-check `checks` (ok/status/critical/latency_ms/error). No secrets exposed. |
+| `POST` | `/api/v1/chatbot/chat` | **SSE** stream (`text/event-stream`). Body: `{ "message": "...", "session_id"?: "...", "turn_id"?: "..." }`. Headers: `X-Tenant`, `X-Namespace` (defaults from config). Events: `session` (session_id, turn_id), `content`, `done`, `error`. |
+| `GET` | `/api/v1/chatbot/history/{session_id}` | Message history (tenant/namespace scoped) |
+| `GET` | `/api/v1/chatbot/session/{session_id}` | Session info (scoped) |
+| `GET` | `/api/v1/chatbot/sessions` | List sessions (scoped) |
+| `DELETE` | `/api/v1/chatbot/session/{session_id}` | Delete session (scoped) |
+
+Health states: `healthy` (critical+optional ok), `degraded` (critical ok, optional unavailable), `unhealthy` (critical storage unavailable).
 
 ## Turn pipeline
 
 Defined in `app/pipeline.py` as plain async functions (no graph engine):
 
 1. **intent detect** — LLM-inferred intent (no fixed enum) via `app/services/intent_service.py`.
-2. **mcp retrieval** — fetches intent-aware context via MCP (`app/mcp_client.py`).
-3. **generate response** — streams or generates the final reply via the LLM gateway with history + retrieved context.
+2. **memory recall (in-process)** — hybrid local retrieval from SQLite+Chroma (`app/memory/retrieval.py`) scoped by tenant/namespace/session; never routed through stdio MCP.
+3. **MCP retrieval** — fetches intent-aware external context via MCP (`app/mcp_client.py`) with timeout + `sys.executable`.
+4. **generate response** — streams/generates reply via LLM gateway with history + merged memory/MCP context.
+5. **episodic commit** — on successful completion only, redacted user/assistant turns are committed transactionally (`turn_id` idempotency); cancelled/failed turns are not committed.
 
-`stream_turn(...)` is used by the SSE `/chat` endpoint; `run_turn(...)` is the non-streaming variant.
+`stream_turn(...)` is used by the SSE `/chat` endpoint; `run_turn(...)` is the non-streaming variant. Retrieval and synthesis remain separate modules.
 
 ## MCP servers (stdio)
 
@@ -135,20 +139,27 @@ Every memory tool is scoped by `tenant` + `namespace` (defaults: `personal` / `d
 ## Memory subsystem (`app/memory/`)
 
 SQLite is the **source of truth**; ChromaDB is a rebuildable vector index (`memories`
-collection). Everything is scoped by tenant/namespace, secrets are redacted before
-persistence, and writes are content-hash deduplicated.
+collection). Writes persist to SQLite first (`indexed=0` on embed failure) and can be
+reindexed/rebuilt from SQLite. Everything is scoped by tenant/namespace, secrets are
+redacted before persistence, and writes are content-hash deduplicated.
+
+Memory types (stored in `kind`): `episodic` (chat turns), `semantic` (facts/docs), `procedural` (runbooks/steps).
 
 | Module | Responsibility |
 |--------|----------------|
-| `store.py` | CRUD, dedup, soft-delete, importance/access stats, index sync |
-| `retrieval.py` | Hybrid recall (vector + FTS5 keyword + recency + importance) and cited `build_context` |
-| `ingest.py` | Document read → chunk → `remember` |
+| `db.py`/`migrations.py` | SQLite schema, explicit migrations (`user_version`), scope validation |
+| `store.py` | CRUD, dedup, soft-delete, importance/access stats, index sync, scoped rebuild |
+| `retrieval.py` | Hybrid recall (vector + FTS5/LIKE keyword + recency + importance), kind filtering, cited `build_context` |
+| `ingest.py` | Unified connector ingestion (text/markdown/code/PDF/web URL): normalize→redact→chunk→persist→index |
+| `episodic.py` | Episode/turn commit (transactional, idempotent turn_id+role), summarization, close/delete, retention |
 | `links.py` | Relationship graph over memories (`memory_links`) |
 | `lifecycle.py` | Decay, TTL expiry, hard purge, near-duplicate consolidation |
-| `synthesis.py` | Answer from memories with `[n]` citations (grounded, no invention) |
-| `enrichment.py` | Fetch URL → extract/summarize → `remember` |
+| `synthesis.py` | Grounded synthesis from provided evidence (no retrieval inside pure function), citation/insufficiency handling |
+| `enrichment.py` | Fetch URL → summarize → unified ingestion |
 | `redact.py` | Secret redaction (tokens, keys, URL creds) |
 | `worker.py` | Maintenance CLI |
+
+Supported ingestion sources: plain text, Markdown, code/text files, PDF (`pypdf`, text extraction; page provenance preserved; scanned/empty PDFs rejected), web URLs (fetched/extracted then ingested). Ingestion tracks source checksums in `ingestion_sources`; unchanged re-ingest is deduped, changed source replaces active source memories predictably.
 
 Paths (env-overridable):
 
@@ -190,7 +201,7 @@ Common env vars:
 ## Configuration
 
 - YAML: `app/config/config.yaml` (+ env-specific files under `app/config/envs/` as used by `Settings.load_settings()`).
-- Redis, session, and app settings are read from config plus environment/aliases (see `app/config/settings.py`).
+- Redis, session, app, and memory settings are read from config plus environment/aliases (see `app/config/settings.py`).
 
 Frequently used environment variables:
 
@@ -207,16 +218,42 @@ Frequently used environment variables:
 | `MNEMOS_DB` | Terminal capture DB | `~/.local/share/mnemos/capture.db` |
 | `FS_MCP_ROOTS` | Allowed filesystem roots | `/opt/chatbot` |
 
+Memory config (`app/config/config.yaml` `memory:`): `enabled`, `namespace_default`, `episodic_retention_days` (180), `episode_summary_every` (20), `recall_k`, `context_max_chars`.
+
+## Security / scope assumptions
+
+- Single-user default: `X-Tenant`/`X-Namespace` headers and configured defaults are used for scope. **Multi-user deployments must derive tenant from authenticated identity and authorize namespace access** (do not trust client-supplied tenant headers).
+- Missing tenant/namespace is rejected by internal memory/session operations.
+- Redis history/conversation keys are tenant+namespace scoped (`history:{tenant}:{namespace}:{session_id}`, `session:{tenant}:{namespace}:{session_id}`).
+- Secrets are redacted before memory persistence; health responses do not expose credentials.
+
+## Known limitations (Phase 1)
+
+- No autonomous agent runtime/graph DB/entity extraction/advanced consolidation.
+- PDF ingestion is text-extraction only (no OCR); scanned/empty PDFs are rejected.
+- OpenAI health is config-validated (no remote probe). Ollama/Redis health use short timeouts.
+- Chat streaming uses normal context injection (not automatic grounded-synthesis rewrite); `synthesize` tool/wrapper is available for grounded answers.
+- Redis is still used for session/message history; durable memory is SQLite/Chroma.
+
 ## Testing & CI
 
-Tests are self-contained runnable scripts (no pytest, no network/Ollama needed):
+Tests are self-contained runnable scripts (no pytest, no external API/Ollama/Redis required; fake embedders/stubs used):
 
 ```bash
-uv run python -m app.memory.test_memory      # memory subsystem (P0–P5)
-uv run python -m app.terminal.test_capture   # terminal capture policy
+uv run python -m app.memory.test_migrations
+uv run python -m app.memory.test_memory
+uv run python -m app.memory.test_scope
+uv run python -m app.memory.test_scope_step2
+uv run python -m app.memory.test_episodic
+uv run python -m app.memory.test_recall_pipeline
+uv run python -m app.memory.test_ingest_step5
+uv run python -m app.memory.test_synthesis_step6
+uv run python -m app.infra.test_health_step7
+uv run python -m app.tests.test_phase1_integration
+uv run python -m app.terminal.test_capture
 ```
 
-`.github/workflows/ci.yml` runs byte-compile, an import smoke test, and both scripts.
+`.github/workflows/ci.yml` runs byte-compile, import smoke (`app.main`), and the full Phase 1 regression suite above.
 
 ## Docker
 

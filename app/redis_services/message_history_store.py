@@ -33,13 +33,14 @@ class MessageHistoryStore:
     def redis(self):
         return redis_client.get_client()
 
-    def _generate_key(self, tenant: str, session_id: str) -> str:
-        return f"psa:{tenant}:{self.env}:sess:{session_id}:turns"
+    def _generate_key(self, tenant: str, namespace: str, session_id: str) -> str:
+        return f"history:{tenant}:{namespace}:{session_id}"
 
     def add_message(
         self,
         session_id: str,
         tenant: str,
+        namespace: str,
         role: str,
         message: str,
         lang: str = "en"
@@ -48,7 +49,7 @@ class MessageHistoryStore:
             return False
 
         try:
-            key = self._generate_key(tenant, session_id)
+            key = self._generate_key(tenant, namespace, session_id)
 
             turn_obj = {
                 "ts": datetime.utcnow().isoformat(),
@@ -81,13 +82,14 @@ class MessageHistoryStore:
         self,
         session_id: str,
         tenant: str,
+        namespace: str,
         limit: Optional[int] = None
     ) -> List[Dict[str, Any]]:
         if self.redis is None:
             return []
 
         try:
-            key = self._generate_key(tenant, session_id)
+            key = self._generate_key(tenant, namespace, session_id)
             messages = self.redis.lrange(key, -limit, -1) if limit else self.redis.lrange(key, 0, -1)
 
             result = []
@@ -113,11 +115,11 @@ class MessageHistoryStore:
             logger.warning(f"Failed to decrypt/retrieve turns for session {session_id}: {e}")
             return []
 
-    def clear_messages(self, session_id: str, tenant: str) -> bool:
+    def clear_messages(self, session_id: str, tenant: str, namespace: str) -> bool:
         if self.redis is None:
             return False
         try:
-            key = self._generate_key(tenant, session_id)
+            key = self._generate_key(tenant, namespace, session_id)
             self.redis.delete(key)
             audit_trail.log_access(
                 user_id=f"session:{session_id}",

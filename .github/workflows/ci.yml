@@ -22,7 +22,23 @@ jobs:
         run: uv run python -m compileall -q app
       - name: Import smoke test
         run: uv run python -c "import app.main; print('import ok')"
+      - name: Migration tests
+        run: uv run python -m app.memory.test_migrations
       - name: Memory subsystem tests
         run: uv run python -m app.memory.test_memory
+      - name: Scope/tenant tests
+        run: uv run python -m app.memory.test_scope && uv run python -m app.memory.test_scope_step2
+      - name: Episodic tests
+        run: uv run python -m app.memory.test_episodic
+      - name: Recall pipeline tests
+        run: uv run python -m app.memory.test_recall_pipeline
+      - name: Ingestion/indexing tests
+        run: uv run python -m app.memory.test_ingest_step5
+      - name: Synthesis tests
+        run: uv run python -m app.memory.test_synthesis_step6
+      - name: Health tests
+        run: uv run python -m app.infra.test_health_step7
+      - name: Phase 1 integration tests
+        run: uv run python -m app.tests.test_phase1_integration
       - name: Terminal capture tests
         run: uv run python -m app.terminal.test_capture

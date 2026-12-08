@@ -19,7 +19,7 @@ from typing import Any
 
 import chromadb
 
-from app.memory.db import session
+from app.memory.db import require_scope, session
 from app.memory.redact import redact
 from app.vector.embeddings import (
     default_chroma_dir,
@@ -56,12 +56,14 @@ def _chroma_meta(d: dict[str, Any]) -> dict[str, Any]:
         "tenant": d.get("tenant") or "personal",
         "namespace": d.get("namespace") or "default",
         "source": d.get("source") or "",
+        "kind": d.get("kind") or "semantic",
         "tags": ",".join(d.get("tags") or []),
         "importance": float(d.get("importance") or 0.0),
         "created_at": float(d.get("created_at") or 0.0),
         "updated_at": float(d.get("updated_at") or 0.0),
         "embedding_model": d.get("embedding_model") or "",
         "content_hash": d.get("content_hash") or "",
+        "source_id": d.get("source_id") or "",
     }
 
 
@@ -170,18 +172,28 @@ def _sync_index(
 def remember(
     text: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     tags: list[str] | None = None,
     source: str = "",
     metadata: dict[str, Any] | None = None,
     importance: float = 0.5,
     do_redact: bool = True,
+    kind: str = "semantic",
+    session_id: str | None = None,
+    turn_id: str | None = None,
+    episode_id: str | None = None,
+    source_id: str | None = None,
+    confidence: float = 1.0,
+    salience: float | None = None,
+    valid_from: float | None = None,
+    valid_to: float | None = None,
     chroma_dir: str | None = None,
     ollama_url: str | None = None,
     embed_model: str | None = None,
 ) -> dict[str, Any]:
     """Persist a memory (deduped by content hash) and sync the vector index."""
+    tenant, namespace = require_scope(tenant, namespace)
     raw = (text or "").strip()
     if not raw:
         raise ValueError("text is required")
@@ -208,7 +220,10 @@ def remember(
             merged_meta = _merge_meta(existing["metadata"], metadata)
             c.execute(
                 "UPDATE memories SET tags=?, metadata=?, importance=?, updated_at=?, "
-                "source=CASE WHEN ?<>'' THEN ? ELSE source END WHERE id=?",
+                "source=CASE WHEN ?<>'' THEN ? ELSE source END, "
+                "source_id=COALESCE(?, source_id), kind=COALESCE(NULLIF(?,''), kind), "
+                "session_id=COALESCE(?, session_id), episode_id=COALESCE(?, episode_id) "
+                "WHERE id=?",
                 (
                     ",".join(merged_tags),
                     json.dumps(merged_meta, default=str),
@@ -216,6 +231,10 @@ def remember(
                     now,
                     source,
                     source,
+                    source_id,
+                    kind,
+                    session_id,
+                    episode_id,
                     mem_id,
                 ),
             )
@@ -225,8 +244,9 @@ def remember(
             mem_id = str(uuid.uuid4())
             c.execute(
                 "INSERT INTO memories(id, tenant, namespace, text, source, tags, metadata, "
-                "importance, content_hash, embedding_model, indexed, redacted, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
+                "importance, content_hash, embedding_model, indexed, redacted, created_at, updated_at, "
+                "kind, session_id, turn_id, episode_id, source_id, confidence, valid_from, valid_to, salience) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     mem_id,
                     tenant,
@@ -241,6 +261,15 @@ def remember(
                     int(was_redacted),
                     now,
                     now,
+                    kind or "semantic",
+                    session_id,
+                    turn_id,
+                    episode_id,
+                    source_id,
+                    float(confidence),
+                    valid_from,
+                    valid_to,
+                    salience,
                 ),
             )
             _fts_insert(c, mem_id, safe, ",".join(tags_list))
@@ -253,7 +282,8 @@ def remember(
     return result
 
 
-def get(memory_id: str, *, tenant: str = "personal", namespace: str = "default") -> dict[str, Any] | None:
+def get(memory_id: str, *, tenant: str | None = None, namespace: str | None = None) -> dict[str, Any] | None:
+    tenant, namespace = require_scope(tenant, namespace)
     with session() as c:
         row = c.execute(
             "SELECT * FROM memories WHERE id=? AND tenant=? AND namespace=? AND deleted_at IS NULL",
@@ -265,8 +295,8 @@ def get(memory_id: str, *, tenant: str = "personal", namespace: str = "default")
 def update(
     memory_id: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     text: str | None = None,
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
@@ -276,6 +306,7 @@ def update(
     ollama_url: str | None = None,
     embed_model: str | None = None,
 ) -> dict[str, Any] | None:
+    tenant, namespace = require_scope(tenant, namespace)
     model = resolve_embed_model(embed_model)
     with session() as c:
         row = c.execute(
@@ -334,11 +365,12 @@ def update(
 def forget(
     memory_id: str,
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     hard: bool = False,
     chroma_dir: str | None = None,
 ) -> dict[str, Any]:
+    tenant, namespace = require_scope(tenant, namespace)
     with session() as c:
         row = c.execute(
             "SELECT id FROM memories WHERE id=? AND tenant=? AND namespace=?",
@@ -361,12 +393,13 @@ def forget(
 
 def memories_list(
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     limit: int = 20,
     offset: int = 0,
     include_deleted: bool = False,
 ) -> list[dict[str, Any]]:
+    tenant, namespace = require_scope(tenant, namespace)
     where = "tenant=? AND namespace=?"
     params: list[Any] = [tenant, namespace]
     if not include_deleted:
@@ -379,27 +412,30 @@ def memories_list(
     return [row_to_dict(r) for r in rows]
 
 
-def touch(memory_ids: list[str]) -> None:
+def touch(memory_ids: list[str], *, tenant: str | None = None, namespace: str | None = None) -> None:
     if not memory_ids:
         return
+    tenant, namespace = require_scope(tenant, namespace)
     now = _now()
     with session() as c:
         c.executemany(
-            "UPDATE memories SET access_count=access_count+1, last_accessed=? WHERE id=?",
-            [(now, mid) for mid in memory_ids],
+            "UPDATE memories SET access_count=access_count+1, last_accessed=? "
+            "WHERE id=? AND tenant=? AND namespace=? AND deleted_at IS NULL",
+            [(now, mid, tenant, namespace) for mid in memory_ids],
         )
 
 
 def reindex(
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     force: bool = False,
     limit: int | None = None,
     chroma_dir: str | None = None,
     ollama_url: str | None = None,
     embed_model: str | None = None,
 ) -> dict[str, Any]:
+    tenant, namespace = require_scope(tenant, namespace)
     model = resolve_embed_model(embed_model)
     where = "deleted_at IS NULL AND tenant=? AND namespace=?"
     params: list[Any] = [tenant, namespace]
@@ -421,7 +457,56 @@ def reindex(
     return {"candidates": len(rows), "indexed": indexed, "failed": failed, "model": model}
 
 
-def counts(*, tenant: str = "personal", namespace: str = "default") -> dict[str, int]:
+def rebuild_index(
+    *,
+    tenant: str | None = None,
+    namespace: str | None = None,
+    chroma_dir: str | None = None,
+    ollama_url: str | None = None,
+    embed_model: str | None = None,
+) -> dict[str, Any]:
+    """Rebuild Chroma for one tenant/namespace from SQLite (source of truth)."""
+    tenant, namespace = require_scope(tenant, namespace)
+    model = resolve_embed_model(embed_model)
+    with session() as c:
+        rows = c.execute(
+            "SELECT * FROM memories WHERE deleted_at IS NULL AND tenant=? AND namespace=? ORDER BY updated_at ASC",
+            (tenant, namespace),
+        ).fetchall()
+    mems = [row_to_dict(r) for r in rows]
+    ids = [m["id"] for m in mems]
+
+    coll = get_collection(chroma_dir)
+    # Delete only this scope's indexed records.
+    try:
+        existing = coll.get(where={"$and": [{"tenant": {"$eq": tenant}}, {"namespace": {"$eq": namespace}}]})
+        existing_ids = list(existing.get("ids") or [])
+        if existing_ids:
+            coll.delete(ids=existing_ids)
+    except Exception:
+        # Fall back to known IDs only (never wipe collection).
+        if ids:
+            try:
+                coll.delete(ids=ids)
+            except Exception:
+                pass
+
+    with session() as c:
+        c.execute(
+            "UPDATE memories SET indexed=0 WHERE tenant=? AND namespace=? AND deleted_at IS NULL",
+            (tenant, namespace),
+        )
+
+    indexed = failed = 0
+    for m in mems:
+        ok = _sync_index(m["id"], m["text"], m, chroma_dir=chroma_dir, ollama_url=ollama_url, model=model)
+        indexed += int(ok)
+        failed += int(not ok)
+    return {"scope": {"tenant": tenant, "namespace": namespace}, "rebuilt": len(mems), "indexed": indexed, "failed": failed, "model": model}
+
+
+def counts(*, tenant: str | None = None, namespace: str | None = None) -> dict[str, int]:
+    tenant, namespace = require_scope(tenant, namespace)
     with session() as c:
         total = c.execute(
             "SELECT COUNT(*) FROM memories WHERE tenant=? AND namespace=? AND deleted_at IS NULL",

@@ -15,6 +15,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., description="User message", min_length=1)
     session_id: Optional[str] = Field(None, description="Session ID for maintaining conversation state")
     language: Optional[str] = Field("en", description="Language preference, e.g., 'en' or 'es'")
+    turn_id: Optional[str] = Field(None, description="Optional client turn id for idempotent retries")
 
 
 class LanguageChangeRequest(BaseModel):
@@ -31,17 +32,32 @@ class ChatResponse(BaseModel):
     timestamp: str
 
 
+class HealthCheckResult(BaseModel):
+    name: str
+    ok: bool
+    status: str | None = None
+    critical: bool | None = None
+    latency_ms: int | None = None
+    error: str | None = None
+    detail: str | None = None
+    count: int | None = None
+    configured: bool | None = None
+
+
 class HealthResponse(BaseModel):
     """Health check response"""
     status: str
     timestamp: str
     services: Dict[str, bool]
+    mode: str = "readiness"
+    checks: list[HealthCheckResult] = Field(default_factory=list)
 
 
 class SessionInfo(BaseModel):
     """Session information response"""
     session_id: str
     tenant: str
+    namespace: str = "default"
     created_at: str
     last_activity: str
 

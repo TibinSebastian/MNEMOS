@@ -4,9 +4,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from typing import Any, Dict, List
 
+from app.memory.db import require_scope
+
 logger = logging.getLogger(__name__)
+
+MCP_CALL_TIMEOUT_SECONDS = 30
 
 
 def _mcp_servers_config() -> List[Dict[str, Any]]:
@@ -15,25 +20,31 @@ def _mcp_servers_config() -> List[Dict[str, Any]]:
         {
             "name": "terminal",
             "transport": "stdio",
-            "command": "python3",
+            "command": sys.executable,
             "args": ["-m", "app.mcp_servers.terminal_mcp.server"],
         },
         {
             "name": "filesystem",
             "transport": "stdio",
-            "command": "python3",
+            "command": sys.executable,
             "args": ["-m", "app.mcp_servers.filesystem_mcp.server"],
         },
         {
             "name": "websearch",
             "transport": "stdio",
-            "command": "python3",
+            "command": sys.executable,
             "args": ["-m", "app.mcp_servers.websearch_mcp.server"],
         },
     ]
 
 
-async def call_mcp_tool(server_name: str, tool_name: str, arguments: Dict[str, Any]) -> Any:
+async def call_mcp_tool(
+    server_name: str,
+    tool_name: str,
+    arguments: Dict[str, Any],
+    *,
+    timeout: float = MCP_CALL_TIMEOUT_SECONDS,
+) -> Any:
     try:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -52,30 +63,38 @@ async def call_mcp_tool(server_name: str, tool_name: str, arguments: Dict[str, A
         env=cfg.get("env"),
     )
     try:
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                result = await session.call_tool(tool_name, arguments=arguments)
-                # result.content is list of content blocks
-                out = []
-                for c in (result.content or []):
-                    if hasattr(c, "text"):
-                        out.append(c.text)
-                    else:
-                        out.append(str(c))
-                # Try to parse JSON if looks like JSON
-                joined = "\n".join(out)
-                try:
-                    return json.loads(joined)
-                except Exception:
-                    return joined
+        async def _run() -> Any:
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool(tool_name, arguments=arguments)
+                    out = []
+                    for c in (result.content or []):
+                        if hasattr(c, "text"):
+                            out.append(c.text)
+                        else:
+                            out.append(str(c))
+                    joined = "\n".join(out)
+                    try:
+                        return json.loads(joined)
+                    except Exception:
+                        return joined
+
+        return await asyncio.wait_for(_run(), timeout=timeout)
     except Exception as e:
         logger.exception("mcp call failed")
         return {"error": str(e)}
 
 
-async def retrieve_context_via_mcp(user_query: str, intent: str = "unknown") -> str:
+async def retrieve_context_via_mcp(
+    user_query: str,
+    *,
+    tenant: str | None = None,
+    namespace: str | None = None,
+    intent: str = "unknown",
+) -> str:
     """Call MCP servers to gather context and return a formatted string (intent-aware)."""
+    tenant, namespace = require_scope(tenant, namespace)
     parts: List[str] = []
     intent_l = (intent or "unknown").lower()
 

@@ -30,6 +30,12 @@ CLAUDE.md
 # diagrams
 *.mermaid
 
+# local runtime data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
 # OS/editor
 .DS_Store
 .vscode/

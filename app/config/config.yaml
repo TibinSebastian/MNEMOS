@@ -3,6 +3,7 @@ app:
   # Available envs: "dev", "personal"
   env: "personal"
   default_tenant: "personal"
+  default_namespace: "default"
   enable_audit_log: false
 
 session:
@@ -28,3 +29,11 @@ redis:
   cache_ttl:
     messages: 1800
   max_messages_per_conversation: 50
+
+memory:
+  enabled: true
+  namespace_default: "default"
+  episodic_retention_days: 180
+  episode_summary_every: 20
+  recall_k: 8
+  context_max_chars: 4000

@@ -6,20 +6,21 @@ import time
 from typing import Any
 
 from app.memory import store
-from app.memory.db import session
+from app.memory.db import require_scope, session
 
 logger = logging.getLogger(__name__)
 
 
 def apply_decay(
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     half_life_days: float = 30.0,
     floor: float = 0.05,
     delete_below: float | None = None,
 ) -> dict[str, int]:
     """Reduce importance based on time since last access; optionally delete stale."""
+    tenant, namespace = require_scope(tenant, namespace)
     now = time.time()
     updated = deleted = 0
     with session() as c:
@@ -44,8 +45,9 @@ def apply_decay(
     return {"updated": updated, "deleted": deleted}
 
 
-def expire(*, tenant: str = "personal", namespace: str = "default", ttl_days: float = 180.0) -> dict[str, int]:
+def expire(*, tenant: str | None = None, namespace: str | None = None, ttl_days: float = 180.0) -> dict[str, int]:
     """Soft-delete memories older than the TTL and not recently accessed."""
+    tenant, namespace = require_scope(tenant, namespace)
     cutoff = time.time() - float(ttl_days) * 86400
     with session() as c:
         cur = c.execute(
@@ -59,11 +61,12 @@ def expire(*, tenant: str = "personal", namespace: str = "default", ttl_days: fl
 
 def purge_deleted(
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     older_than_days: float = 0.0,
 ) -> dict[str, int]:
     """Hard-delete soft-deleted rows (row + FTS + links + vector index)."""
+    tenant, namespace = require_scope(tenant, namespace)
     cutoff = time.time() - float(older_than_days) * 86400
     with session() as c:
         rows = c.execute(
@@ -120,12 +123,13 @@ def _merge_into(survivor_id: str, victim_id: str, tenant: str, namespace: str) -
 
 def consolidate(
     *,
-    tenant: str = "personal",
-    namespace: str = "default",
+    tenant: str | None = None,
+    namespace: str | None = None,
     threshold: float = 0.93,
     limit: int = 200,
 ) -> dict[str, int]:
     """Merge near-duplicate memories using the vector index (guarded by `limit`)."""
+    tenant, namespace = require_scope(tenant, namespace)
     examined = merged = 0
     try:
         coll = store.get_collection()

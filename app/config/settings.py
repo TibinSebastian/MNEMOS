@@ -40,8 +40,19 @@ class RedisConfig(BaseModel):
 class AppConfig(BaseModel):
     debug: bool = False
     env: str = "personal"
+    # Single-user default. Multi-user deployments must derive tenant from authenticated identity.
     default_tenant: str = "personal"
+    default_namespace: str = "default"
     enable_audit_log: bool = False
+
+
+class MemoryConfig(BaseModel):
+    enabled: bool = True
+    namespace_default: str = "default"
+    episodic_retention_days: int = 180
+    episode_summary_every: int = 20
+    recall_k: int = 8
+    context_max_chars: int = 4000
 
 
 class Settings(BaseSettings):
@@ -67,6 +78,7 @@ class Settings(BaseSettings):
     session: SessionConfig
     llm: LLMConfig
     redis: RedisConfig
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
 
     @classmethod
     def load_settings(cls) -> "Settings":
