@@ -3,9 +3,9 @@
 Called from shell hooks with event data in env vars. Policy (early stage):
 - record only exit_code == 0
 - ignore normalized noise commands (e.g. clear)
-- ignore commands matching any glob in $CHATAGENT_CAPTURE_IGNORE
+- ignore commands matching any glob in $MNEMOS_CAPTURE_IGNORE (or legacy $CHATAGENT_CAPTURE_IGNORE)
   (pipe-separated; case-insensitive against cmd_norm). Example:
-    CHATAGENT_CAPTURE_IGNORE='curl*/api/terminal/*|curl*127.0.0.1*'
+    MNEMOS_CAPTURE_IGNORE='curl*/api/terminal/*|curl*127.0.0.1*'
 - same normalized command (global) updates last_ts/use_count/latest context
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from .db import DB_PATH, connect, init_db
 IGNORE_CMDS = {"clear"}
 IGNORE_PATTERNS = tuple(
     p.strip().lower()
-    for p in os.environ.get("CHATAGENT_CAPTURE_IGNORE", "").split("|")
+    for p in (os.environ.get("MNEMOS_CAPTURE_IGNORE") or os.environ.get("CHATAGENT_CAPTURE_IGNORE") or "").split("|")
     if p.strip()
 )
 
@@ -85,4 +85,4 @@ if __name__ == "__main__":
     try:
         record_from_env()
     except Exception as e:                       # never break the user's shell
-        print(f"chatAgent capture: {e}", file=sys.stderr)
+        print(f"mnemos capture: {e}", file=sys.stderr)

@@ -1,7 +1,7 @@
 [project]
-name = "chatagent"
+name = "mnemos"
 version = "1.0.0"
-description = "LangGraph-based chat agent"
+description = "MNEMOS — Memory Network for Enrichment, Management, Orchestration and Synthesis"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

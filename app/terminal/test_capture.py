@@ -1,6 +1,6 @@
 """Roundtrip checks for capture recording (early-stage policy).
 
-Run: python -m backend.app.capture.test_capture
+Run: python -m app.terminal.test_capture
 
 Policy: record only successful commands (exit 0), filter noise like `clear`,
 dedup by normalized command (global) with last-used/use_count updates.
@@ -36,7 +36,8 @@ def _fetch_one(db_path: Path, sql: str, params: tuple = ()) -> tuple | None:
 
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        os.environ["CHATAGENT_DB"] = str(Path(tmp) / "capture.db")
+        os.environ.pop("CHATAGENT_DB", None)
+        os.environ["MNEMOS_DB"] = str(Path(tmp) / "capture.db")
         # Reload modules so DB_PATH picks up the env override.
         from . import db as db_mod
 
@@ -107,8 +108,8 @@ def main() -> None:
         )
         assert clear is None, clear
 
-        # 5) CHATAGENT_CAPTURE_IGNORE glob patterns skip matching commands.
-        os.environ["CHATAGENT_CAPTURE_IGNORE"] = "curl*/api/terminal/*|wget*"
+        # 5) MNEMOS_CAPTURE_IGNORE glob patterns skip matching commands.
+        os.environ["MNEMOS_CAPTURE_IGNORE"] = "curl*/api/terminal/*|wget*"
         importlib.reload(rec_mod)
         for cmd in (
             "curl http://127.0.0.1:8000/api/terminal/search?q=foo",

@@ -278,7 +278,7 @@ export default function App() {
       </aside>
       <main className="main">
         <header className="header">
-          <h1>Chat Agent</h1>
+          <h1>MNEMOS</h1>
           <div className="sub">React UI (SSE)</div>
         </header>
         <div className="messages">

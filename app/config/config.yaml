@@ -1,8 +1,8 @@
 app:
   debug: false
-  # Available envs: "dev", "primrose.stag", "primrose.prod"
-  env: "primrose.prod"
-  default_tenant: "primrose"
+  # Available envs: "dev", "personal"
+  env: "personal"
+  default_tenant: "personal"
   enable_audit_log: false
 
 session:

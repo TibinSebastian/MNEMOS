@@ -9,7 +9,11 @@ import httpx
 
 def default_chroma_dir() -> str:
     xdg = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return os.path.join(xdg, "chatAgent", "chroma")
+    new_path = os.path.join(xdg, "mnemos", "chroma")
+    legacy = os.path.join(xdg, "chatAgent", "chroma")
+    if not os.path.exists(new_path) and os.path.exists(legacy):
+        return legacy
+    return new_path
 
 
 def resolve_ollama_url(ollama_url: str | None = None) -> str:

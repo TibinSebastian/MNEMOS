@@ -1,4 +1,4 @@
-"""SQLite primary store for the capture engine. Run `python -m backend.app.capture.db init` once.
+"""SQLite primary store for the terminal capture engine. Run `python -m app.terminal.db init` once.
 
 Early-stage schema: successful commands are upserted into terminal_commands (dedup by
 normalized command, last-used + use_count). Re-running init applies schema.sql.
@@ -11,7 +11,10 @@ import sys
 from pathlib import Path
 
 _XDG = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-DB_PATH = Path(os.environ.get("CHATAGENT_DB", str(Path(_XDG) / "chatAgent/capture.db")))
+_explicit = os.environ.get("MNEMOS_DB") or os.environ.get("CHATAGENT_DB")
+_default_new = Path(_XDG) / "mnemos" / "capture.db"
+_legacy = Path(_XDG) / "chatAgent" / "capture.db"
+DB_PATH = Path(_explicit) if _explicit else (_legacy if (not _default_new.exists() and _legacy.exists()) else _default_new)
 SCHEMA = Path(__file__).parent / "schema.sql"
 
 

@@ -21,9 +21,9 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Chat Agent Application started successfully")
-    logger.info("Chat Agent API Starting...")
-    logger.info("API Documentation available for agent at Swagger UI: http://localhost:8006/docs")
+    logger.info("MNEMOS application started successfully")
+    logger.info("MNEMOS API starting...")
+    logger.info("API documentation available at Swagger UI: http://localhost:8006/docs")
 
     yield
 
@@ -33,8 +33,8 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Chat Agent API",
-        description="LangGraph-based chat agent",
+        title="MNEMOS API",
+        description="MNEMOS — Memory Network for Enrichment, Management, Orchestration and Synthesis",
         version="1.0.0",
         docs_url="/docs",
         redoc_url="/redoc",

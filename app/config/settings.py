@@ -39,8 +39,8 @@ class RedisConfig(BaseModel):
 
 class AppConfig(BaseModel):
     debug: bool = False
-    env: str = "primrose.prod"
-    default_tenant: str = "primrose"
+    env: str = "personal"
+    default_tenant: str = "personal"
     enable_audit_log: bool = False
 
 
@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     @classmethod
     def load_settings(cls) -> "Settings":
         yaml_data = load_yaml()
-        env_name = yaml_data.get("app", {}).get("env", "primrose.prod")
+        env_name = yaml_data.get("app", {}).get("env", "personal")
         env_file_path = ENVS_DIR / f".env.{env_name}"
         return cls(_env_file=str(env_file_path), **yaml_data)
 

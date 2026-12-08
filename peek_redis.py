@@ -18,7 +18,7 @@ r = redis.Redis(
     decode_responses=True
 )
 
-def peek_session(session_id, tenant="primrose"):
+def peek_session(session_id, tenant="personal"):
     redis_key = f"session:{tenant}:{session_id}"
     data = r.get(redis_key)
     if data:
@@ -32,7 +32,7 @@ def peek_session(session_id, tenant="primrose"):
     else:
         print(f"No session found for {redis_key}")
 
-def peek_history(session_id, tenant="primrose"):
+def peek_history(session_id, tenant="personal"):
     # Use the environment from settings to match the app's key generation
     env = settings.app.env
     redis_key = f"psa:{tenant}:{env}:sess:{session_id}:turns"
@@ -73,6 +73,6 @@ if __name__ == "__main__":
                 print(f"  {k}")
     else:
         sid = sys.argv[1]
-        # Try to infer tenant if possible, or default to primrose
+        # Try to infer tenant if possible, or default to personal
         peek_session(sid)
         peek_history(sid)

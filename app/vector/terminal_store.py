@@ -42,7 +42,14 @@ def _parse_query(q: str) -> tuple[bool, list[str]]:
 
 def _capture_db_path() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    return Path(os.environ.get("CHATAGENT_DB", str(Path(xdg) / "chatAgent/capture.db")))
+    explicit = os.environ.get("MNEMOS_DB") or os.environ.get("CHATAGENT_DB")
+    if explicit:
+        return Path(explicit)
+    new_path = Path(xdg) / "mnemos" / "capture.db"
+    legacy = Path(xdg) / "chatAgent" / "capture.db"
+    if not new_path.exists() and legacy.exists():
+        return legacy
+    return new_path
 
 
 def _chroma_dir(chroma_dir: str | None = None) -> str:
