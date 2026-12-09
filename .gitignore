@@ -19,8 +19,8 @@ frontend/dist/
 .env.*.local
 !.env.example
 !.env.*.example
-app/config/envs/.env.personal
-app/config/envs/.env.*.local
+src/app/config/envs/.env.personal
+src/app/config/envs/.env.*.local
 .claude/
 CLAUDE.md
 

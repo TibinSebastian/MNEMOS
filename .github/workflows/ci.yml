@@ -19,7 +19,7 @@ jobs:
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Byte-compile
-        run: uv run python -m compileall -q app
+        run: uv run python -m compileall -q src/app
       - name: Import smoke test
         run: uv run python -c "import app.main; print('import ok')"
       - name: Migration tests

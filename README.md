@@ -26,9 +26,9 @@ MNEMOS is the system. RAG, web scraping, command tracking, PDF knowledge, agent 
 
 ## What’s in this repo
 
-- **`app/`** — FastAPI backend: the plain async turn pipeline, Redis sessions/history, the Ollama-first LLM gateway, MCP servers/clients, the memory subsystem, and terminal/vector helpers.
-- **`app/memory/`** — the memory layer (SQLite source of truth + Chroma index): store, hybrid retrieval, ingestion, links, lifecycle, synthesis, enrichment, redaction.
-- **`app/mcp_servers/mnemos_mcp/`** — the outward-facing federating memory server (the contract with the master agent).
+- **`src/app/`** — FastAPI backend: the plain async turn pipeline, Redis sessions/history, the Ollama-first LLM gateway, MCP servers/clients, the memory subsystem, and terminal/vector helpers.
+- **`src/app/memory/`** — the memory layer (SQLite source of truth + Chroma index): store, hybrid retrieval, ingestion, links, lifecycle, synthesis, enrichment, redaction.
+- **`src/app/mcp_servers/mnemos_mcp/`** — the outward-facing federating memory server (the contract with the master agent).
 - **`frontend/`** — React UI (Vite). Dev server proxies `/api` to the backend.
 - **`peek_redis.py`** — Debug helper to inspect encrypted session/history keys in Redis.
 - **`Dockerfile`**, **`.github/workflows/ci.yml`** — container image and CI.
@@ -36,18 +36,19 @@ MNEMOS is the system. RAG, web scraping, command tracking, PDF knowledge, agent 
 ## Project layout
 
 ```
-app/
-  api/            FastAPI routes (SSE chat, history, sessions)
-  pipeline.py     intent → MCP retrieval → generate (plain async)
-  services/       chat, intent, history translation, sessions
-  llm/            Ollama-first gateway (+ OpenAI REST), compat client
-  memory/         SQLite+Chroma memory subsystem (P0–P5)
-  mcp_servers/    terminal / filesystem / websearch / mnemos (stdio MCP)
-  capabilities/   shared web search + filesystem logic
-  vector/         embeddings + terminal-history index
-  terminal/       shell capture + indexing
-  config/         YAML + env settings
-frontend/         React UI
+src/
+  app/
+    api/            FastAPI routes (SSE chat, history, sessions)
+    pipeline.py     intent → MCP retrieval → generate (plain async)
+    services/       chat, intent, history translation, sessions
+    llm/            Ollama-first gateway (+ OpenAI REST), compat client
+    memory/         SQLite+Chroma memory subsystem (P0–P5)
+    mcp_servers/    terminal / filesystem / websearch / mnemos (stdio MCP)
+    capabilities/   shared web search + filesystem logic
+    vector/         embeddings + terminal-history index
+    terminal/       shell capture + indexing
+    config/         YAML + env settings
+frontend/           React UI
 ```
 
 ## Requirements
@@ -96,11 +97,11 @@ Health states: `healthy` (critical+optional ok), `degraded` (critical ok, option
 
 ## Turn pipeline
 
-Defined in `app/pipeline.py` as plain async functions (no graph engine):
+Defined in `src/app/pipeline.py` as plain async functions (no graph engine):
 
-1. **intent detect** — LLM-inferred intent (no fixed enum) via `app/services/intent_service.py`.
-2. **memory recall (in-process)** — hybrid local retrieval from SQLite+Chroma (`app/memory/retrieval.py`) scoped by tenant/namespace/session; never routed through stdio MCP.
-3. **MCP retrieval** — fetches intent-aware external context via MCP (`app/mcp_client.py`) with timeout + `sys.executable`.
+1. **intent detect** — LLM-inferred intent (no fixed enum) via `src/app/services/intent_service.py`.
+2. **memory recall (in-process)** — hybrid local retrieval from SQLite+Chroma (`src/app/memory/retrieval.py`) scoped by tenant/namespace/session; never routed through stdio MCP.
+3. **MCP retrieval** — fetches intent-aware external context via MCP (`src/app/mcp_client.py`) with timeout + `sys.executable`.
 4. **generate response** — streams/generates reply via LLM gateway with history + merged memory/MCP context.
 5. **episodic commit** — on successful completion only, redacted user/assistant turns are committed transactionally (`turn_id` idempotency); cancelled/failed turns are not committed.
 
@@ -108,15 +109,15 @@ Defined in `app/pipeline.py` as plain async functions (no graph engine):
 
 ## MCP servers (stdio)
 
-Launched as subprocesses by `app/mcp_client.py`:
+Launched as subprocesses by `src/app/mcp_client.py`:
 
-- **terminal-mcp** (`app/mcp_servers/terminal_mcp/server.py`) — searches terminal history (SQLite + Chroma).
-- **filesystem-mcp** (`app/mcp_servers/filesystem_mcp/server.py`) — `read_file`, `list_dir` with allowed roots (default `/opt/chatbot`; override `FS_MCP_ROOTS`).
-- **websearch-mcp** (`app/mcp_servers/websearch_mcp/server.py`) — web search via `ddgs`.
+- **terminal-mcp** (`src/app/mcp_servers/terminal_mcp/server.py`) — searches terminal history (SQLite + Chroma).
+- **filesystem-mcp** (`src/app/mcp_servers/filesystem_mcp/server.py`) — `read_file`, `list_dir` with allowed roots (default `/opt/chatbot`; override `FS_MCP_ROOTS`).
+- **websearch-mcp** (`src/app/mcp_servers/websearch_mcp/server.py`) — web search via `ddgs`.
 
 ### mnemos-mcp (outward-facing memory server)
 
-`app/mcp_servers/mnemos_mcp/server.py` is the **contract with the master agent**. It exposes a federating memory layer over MCP (stdio), so a master agent calls it as tools/nodes. It does **not** generate chat responses — that reasoning belongs to the master.
+`src/app/mcp_servers/mnemos_mcp/server.py` is the **contract with the master agent**. It exposes a federating memory layer over MCP (stdio), so a master agent calls it as tools/nodes. It does **not** generate chat responses — that reasoning belongs to the master.
 
 Run it with:
 
@@ -136,7 +137,7 @@ Every memory tool is scoped by `tenant` + `namespace` (defaults: `personal` / `d
 | History | `search_terminal` |
 | Ops | `reindex`, `health` |
 
-## Memory subsystem (`app/memory/`)
+## Memory subsystem (`src/app/memory/`)
 
 SQLite is the **source of truth**; ChromaDB is a rebuildable vector index (`memories`
 collection). Writes persist to SQLite first (`indexed=0` on embed failure) and can be
@@ -184,11 +185,11 @@ Self-contained checks (temp DB/Chroma + fake embeddings, no Ollama/network):
 uv run python -m app.memory.test_memory
 ```
 
-The shared capability logic lives in `app/capabilities/`, so the sub-servers and `mnemos-mcp` reuse it rather than duplicating it.
+The shared capability logic lives in `src/app/capabilities/`, so the sub-servers and `mnemos-mcp` reuse it rather than duplicating it.
 
 ## LLM gateway
 
-`app/llm/gateway.py` is **Ollama-first** (default provider) and provider-agnostic. It
+`src/app/llm/gateway.py` is **Ollama-first** (default provider) and provider-agnostic. It
 uses plain `httpx` for both providers — no LangChain/LangGraph and no OpenAI SDK
 dependency. OpenAI is supported over its REST API for when you need it.
 
@@ -200,8 +201,8 @@ Common env vars:
 
 ## Configuration
 
-- YAML: `app/config/config.yaml` (+ env-specific files under `app/config/envs/` as used by `Settings.load_settings()`).
-- Redis, session, app, and memory settings are read from config plus environment/aliases (see `app/config/settings.py`).
+- YAML: `src/app/config/config.yaml` (+ env-specific files under `src/app/config/envs/` as used by `Settings.load_settings()`).
+- Redis, session, app, and memory settings are read from config plus environment/aliases (see `src/app/config/settings.py`).
 
 Frequently used environment variables:
 
@@ -218,7 +219,7 @@ Frequently used environment variables:
 | `MNEMOS_DB` | Terminal capture DB | `~/.local/share/mnemos/capture.db` |
 | `FS_MCP_ROOTS` | Allowed filesystem roots | `/opt/chatbot` |
 
-Memory config (`app/config/config.yaml` `memory:`): `enabled`, `namespace_default`, `episodic_retention_days` (180), `episode_summary_every` (20), `recall_k`, `context_max_chars`.
+Memory config (`src/app/config/config.yaml` `memory:`): `enabled`, `namespace_default`, `episodic_retention_days` (180), `episode_summary_every` (20), `recall_k`, `context_max_chars`.
 
 ## Security / scope assumptions
 
@@ -268,12 +269,12 @@ docker run --rm -p 8006:8006 \
   -v mnemos-data:/root/.local/share/mnemos mnemos
 ```
 
-Redis connection (`redis.host`/`port`) comes from `app/config/config.yaml`; mount or bake a
+Redis connection (`redis.host`/`port`) comes from `src/app/config/config.yaml`; mount or bake a
 config with your Redis host when running in a container.
 
 ## Terminal capture & indexing (optional)
 
-Code lives in `app/terminal/` and `app/vector/`. Typical paths (respecting `XDG_DATA_HOME`, `MNEMOS_DB`, `CHROMA_DIR`):
+Code lives in `src/app/terminal/` and `src/app/vector/`. Typical paths (respecting `XDG_DATA_HOME`, `MNEMOS_DB`, `CHROMA_DIR`):
 
 - SQLite capture DB: `~/.local/share/mnemos/capture.db` (legacy fallback: `~/.local/share/chatAgent/capture.db`)
 - Chroma directory: `~/.local/share/mnemos/chroma` (legacy fallback: `~/.local/share/chatAgent/chroma`)

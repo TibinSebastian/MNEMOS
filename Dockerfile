@@ -13,10 +13,9 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock .python-version ./
+COPY pyproject.toml uv.lock .python-version README.md ./
+COPY src ./src
 RUN uv sync --frozen --no-dev
-
-COPY app ./app
 
 ENV PATH="/app/.venv/bin:$PATH"
 
